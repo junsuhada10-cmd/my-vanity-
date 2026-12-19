@@ -758,7 +758,427 @@ div.today-step {
   color: var(--white);
 }
 
+/* ===== 관리 기록 › 사진 일지 ===== */
+
+/* hidden 이 붙은 칸(피부과 / 사진 일지)은 숨김 */
+.records-panel[hidden] {
+  display: none;
+}
+
+/* "사진 찍기" / "앨범에서 고르기" 버튼 나란히 */
+.photo-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.photo-buttons button {
+  flex: 1;
+}
+
+/* 컨디션 점: 색을 3개(흰·검정·민트)만 쓰므로 모양으로도 구분
+   좋음 = 민트로 채움, 보통 = 속이 빈 테두리, 나쁨 = 검정으로 채움 */
+.condition-dot {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--black);
+  border-radius: 50%;
+  vertical-align: -2px;
+}
+
+.condition-dot.is-good {
+  background: var(--mint);
+}
+
+.condition-dot.is-normal {
+  background: var(--white);
+}
+
+.condition-dot.is-bad {
+  background: var(--black);
+}
+
+/* 점 설명 한 줄 */
+.condition-legend {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+.condition-legend .condition-dot {
+  margin: 0 4px 0 10px;
+}
+
+.condition-legend .condition-dot:first-child {
+  margin-left: 0;
+}
+
+/* 사진 격자: 한 줄에 3칸 */
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 사진이 없을 때 안내 문구는 3칸을 다 씀 */
+.photo-grid-empty {
+  grid-column: 1 / -1;
+}
+
+/* 사진 한 칸: 정사각형, 누를 수 있음 */
+.photo-cell {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--white);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.photo-cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover; /* 정사각형에 맞게 가운데를 잘라서 보여 줌 */
+}
+
+/* 컨디션 점: 사진 오른쪽 위. 사진 위에서도 보이게 흰 테두리를 한 겹 더 */
+.photo-cell-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px var(--white);
+}
+
+/* 날짜: 사진 왼쪽 아래, 흰 바탕 + 검정 글씨 */
+.photo-cell-date {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--black);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+/* 창 안 사진 미리 보기 */
+.photo-preview {
+  display: block;
+  width: 100%;
+  max-height: 50vh;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: var(--white);
+}
+
+/* 컨디션 고르기 (좋음 / 보통 / 나쁨) */
+.condition-field {
+  min-width: 0; /* 묶음 칸이 창보다 넓어져 옆으로 밀리지 않게 */
+  margin: 0 0 14px;
+  padding: 0;
+  border: none;
+}
+
+.condition-field legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.condition-options {
+  display: flex;
+  gap: 8px;
+}
+
+.condition-option {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  border: 1px solid var(--black);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  cursor: pointer;
+}
+
+/* 동그란 선택 표시는 숨기고, 버튼 전체를 누르게 함
+   (입력 칸 공통 규칙 .field input 이 가로를 꽉 채우게 해서 창이 옆으로 밀리므로 크기를 0으로) */
+.condition-option {
+  position: relative;
+}
+
+.condition-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 고른 컨디션: 민트 바탕 + 검정 글씨 */
+.condition-option:has(input:checked) {
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 700;
+}
+
+.condition-option:has(input:focus-visible) {
+  outline: 2px solid var(--black);
+  outline-offset: 2px;
+}
+
+/* 피부 상태 막대 (유분기·건조함·열감·염증·가려움) */
+.level-row + .level-row {
+  margin-top: 10px;
+}
+
+/* 막대 위: 이름(왼쪽) + 지금 값(오른쪽) */
+.level-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 15px;
+}
+
+.level-name {
+  font-weight: 700;
+}
+
+.level-value {
+  font-size: 14px;
+}
+
+/* 막대: 손가락으로 잡기 쉽게 높이 44px, 채워진 쪽은 민트 */
+.field .level-slider {
+  display: block;
+  width: 100%;
+  height: 44px;
+  min-height: 0;
+  margin: 0;
+  padding: 0; /* 입력 칸 공통 규칙(.field input)의 테두리·여백은 빼고 */
+  border: none;
+  background: transparent;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+
+.level-slider:focus-visible {
+  outline: 2px solid var(--black);
+  outline-offset: 2px;
+}
+
+/* 막대 아래 양 끝 글자: 낮음 ……… 높음 */
+.level-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -8px;
+  font-size: 12px;
+}
+
+/* 입력 칸 이름에 쓰는 굵은 글씨 규칙(.field span)이 여기엔 적용되지 않게 */
+.level-ends span {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* ===== 사진 두 장 비교 ===== */
+
+/* 고르는 중 안내 줄: "비교할 사진 2장을 눌러 주세요 (1/2)" + 취소 */
+.compare-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: var(--mint);
+}
+
+.compare-bar[hidden] {
+  display: none;
+}
+
+.compare-bar-text {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.compare-bar button {
+  flex: none;
+}
+
+/* 고르는 중: 고른 칸은 검정 굵은 테두리 + 오른쪽 아래 번호 */
+.photo-cell.is-picked {
+  border: 3px solid var(--black);
+}
+
+/* 고르는 중: 아직 안 고른 칸은 살짝 흐리게 */
+.photo-grid.is-picking .photo-cell:not(.is-picked) img {
+  opacity: 0.6;
+}
+
+.photo-cell-pick {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--black);
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--black);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.photo-cell.is-picked .photo-cell-pick {
+  display: block;
+}
+
+/* 비교 창 위쪽: 왼쪽 날짜 · 가운데 며칠 지났는지 · 오른쪽 날짜 */
+.compare-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.compare-date {
+  min-width: 0;
+}
+
+.compare-date:last-child {
+  text-align: right;
+}
+
+.compare-date-text {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.compare-condition {
+  display: block;
+  font-size: 13px;
+}
+
+/* "9일 지남": 민트 알약 */
+.compare-gap {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--mint);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 사진 두 장 나란히 (같은 크기 칸에 사진 전체가 보이게) */
+.compare-photos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.compare-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--white);
+}
+
+/* 비교 창 › 피부 상태: 항목마다 이름 줄 + 왼쪽·오른쪽 막대 */
+.compare-level-row + .compare-level-row {
+  margin-top: 10px;
+}
+
+.level-change {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 막대 두 개를 사진과 같은 너비로 나란히 */
+.compare-level-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.mini-level {
+  min-width: 0;
+}
+
+.mini-bar {
+  height: 10px;
+  border: 1px solid var(--black);
+  border-radius: 999px;
+  background: var(--white);
+  overflow: hidden;
+}
+
+.mini-bar-fill {
+  height: 100%;
+  background: var(--mint);
+}
+
+.mini-level-text {
+  display: block;
+  font-size: 12px;
+}
+
+/* 비교 창 › 요약: 왼쪽·오른쪽 나란히 */
+.compare-summaries {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.compare-memo {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  white-space: pre-wrap; /* 줄바꿈 그대로 */
+  word-break: break-word;
+}
+
+.compare-memo.is-empty {
+  font-size: 13px;
+}
+
 /* 키보드로 이동할 때 어디에 있는지 보이게 */
+.photo-cell:focus-visible,
 .reminder-card:focus-visible,
 .sub-tab:focus-visible,
 .day-button:focus-visible,

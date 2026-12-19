@@ -94,21 +94,60 @@
           <button class="add-button" id="add-package-button" aria-label="시술 패키지 추가">+</button>
         </div>
 
-        <!-- 관리 종류 탭 (지금은 "피부과" 하나. 나중에 다른 종류를 여기에 추가) -->
+        <!-- 관리 종류 탭: 누르면 아래 칸(panel) 중 하나만 보임 (app.js가 바꿔 줌) -->
         <div class="sub-tabs" role="tablist" aria-label="관리 종류">
-          <button type="button" class="sub-tab is-active" role="tab" aria-selected="true">피부과</button>
+          <button type="button" class="sub-tab is-active" role="tab" aria-selected="true"
+            aria-controls="panel-clinic" data-panel="clinic">피부과</button>
+          <button type="button" class="sub-tab" role="tab" aria-selected="false"
+            aria-controls="panel-photos" data-panel="photos">사진 일지</button>
         </div>
 
-        <h2 class="list-title">진행 중 <span id="count-packages-active">0</span></h2>
-        <ul class="product-list" id="packages-active"></ul>
+        <!-- 피부과 칸 -->
+        <div class="records-panel" id="panel-clinic" role="tabpanel">
+          <h2 class="list-title">진행 중 <span id="count-packages-active">0</span></h2>
+          <ul class="product-list" id="packages-active"></ul>
 
-        <h2 class="list-title">완료 <span id="count-packages-done">0</span></h2>
-        <ul class="product-list" id="packages-done"></ul>
+          <h2 class="list-title">완료 <span id="count-packages-done">0</span></h2>
+          <ul class="product-list" id="packages-done"></ul>
 
-        <p class="storage-note">
-          시술 기록도 이 브라우저 안에만 저장돼요.
-          브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있어요.
-        </p>
+          <p class="storage-note">
+            시술 기록도 이 브라우저 안에만 저장돼요.
+            브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있어요.
+          </p>
+        </div>
+
+        <!-- 사진 일지 칸 -->
+        <div class="records-panel" id="panel-photos" role="tabpanel" hidden>
+          <div class="photo-buttons">
+            <button type="button" class="button-primary" id="take-photo-button">사진 찍기</button>
+            <button type="button" class="button-plain" id="pick-photo-button">앨범에서 고르기</button>
+          </div>
+          <button type="button" class="button-plain button-wide" id="compare-button">두 장 비교하기</button>
+
+          <!-- 비교할 사진 고르는 중일 때만 보이는 안내 줄 -->
+          <div class="compare-bar" id="compare-bar" hidden>
+            <p class="compare-bar-text" id="compare-bar-text" aria-live="polite"></p>
+            <button type="button" class="button-plain" id="compare-cancel-button">취소</button>
+          </div>
+          <!-- 실제 파일 고르는 칸은 숨겨 두고, 위 버튼을 누르면 대신 눌러 줌 -->
+          <!-- capture="user": 휴대폰에서 전면 카메라를 바로 엶 -->
+          <input type="file" id="camera-input" accept="image/*" capture="user" hidden>
+          <input type="file" id="album-input" accept="image/*" hidden>
+
+          <p class="condition-legend">
+            <span class="condition-dot is-good" aria-hidden="true"></span>좋음
+            <span class="condition-dot is-normal" aria-hidden="true"></span>보통
+            <span class="condition-dot is-bad" aria-hidden="true"></span>나쁨
+          </p>
+
+          <!-- 사진 격자: 최신순 3칸 (내용은 app.js가 채움) -->
+          <ul class="photo-grid" id="photo-grid"></ul>
+
+          <p class="storage-note">
+            사진도 이 브라우저 안에만 저장돼요 (가로 1080px 정도로 줄여서 저장).
+            브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있어요.
+          </p>
+        </div>
       </section>
 
       <section class="screen" id="screen-search" hidden>
@@ -341,6 +380,86 @@
       </div>
       <button type="button" class="button-plain button-delete" id="visit-delete-button" hidden>이 방문 기록 삭제</button>
     </form>
+  </dialog>
+
+  <!-- 사진 일지 추가·수정 창 -->
+  <dialog class="sheet" id="photo-dialog">
+    <form id="photo-form">
+      <h2 id="photo-dialog-title">사진 기록</h2>
+
+      <img class="photo-preview" id="photo-preview" alt="고른 사진 미리 보기">
+
+      <label class="field">
+        <span>날짜 *</span>
+        <input type="date" name="date" required>
+      </label>
+
+      <fieldset class="field condition-field">
+        <legend>컨디션</legend>
+        <div class="condition-options">
+          <label class="condition-option">
+            <input type="radio" name="condition" value="good">
+            <span class="condition-dot is-good" aria-hidden="true"></span>좋음
+          </label>
+          <label class="condition-option">
+            <input type="radio" name="condition" value="normal">
+            <span class="condition-dot is-normal" aria-hidden="true"></span>보통
+          </label>
+          <label class="condition-option">
+            <input type="radio" name="condition" value="bad">
+            <span class="condition-dot is-bad" aria-hidden="true"></span>나쁨
+          </label>
+        </div>
+      </fieldset>
+
+      <!-- 피부 상태 막대: 유분기·건조함·열감·염증·가려움 (막대는 app.js가 채움) -->
+      <fieldset class="field condition-field">
+        <legend>피부 상태</legend>
+        <p class="screen-help">막대를 왼쪽으로 밀면 낮음, 오른쪽으로 밀면 높음이에요.</p>
+        <div class="level-list" id="level-list"></div>
+      </fieldset>
+
+      <label class="field">
+        <span>요약</span>
+        <textarea name="memo" rows="4" placeholder="예: 턱에 뾰루지 2개. 오후에 볼이 당기고 화끈거림"></textarea>
+      </label>
+
+      <div class="sheet-buttons">
+        <button type="submit" class="button-primary" id="photo-save-button">저장</button>
+        <button type="button" class="button-plain" id="photo-cancel-button">취소</button>
+      </div>
+      <button type="button" class="button-plain button-delete" id="photo-delete-button" hidden>이 사진 삭제</button>
+    </form>
+  </dialog>
+
+  <!-- 사진 두 장 비교 창: 위에 날짜와 며칠 지났는지, 아래에 사진 나란히 (오래된 사진이 왼쪽) -->
+  <dialog class="sheet" id="compare-dialog">
+    <h2>사진 비교</h2>
+
+    <div class="compare-head">
+      <div class="compare-date" id="compare-date-0"></div>
+      <div class="compare-gap" id="compare-gap"></div>
+      <div class="compare-date" id="compare-date-1"></div>
+    </div>
+
+    <div class="compare-photos">
+      <img class="compare-photo" id="compare-photo-0" alt="">
+      <img class="compare-photo" id="compare-photo-1" alt="">
+    </div>
+
+    <!-- 피부 상태 막대: 항목마다 왼쪽 사진 값 · 오른쪽 사진 값 (내용은 app.js가 채움) -->
+    <h3 class="sheet-subtitle">피부 상태</h3>
+    <div class="compare-levels" id="compare-levels"></div>
+
+    <!-- 요약: 사진 아래처럼 왼쪽 · 오른쪽 -->
+    <h3 class="sheet-subtitle">요약</h3>
+    <div class="compare-summaries">
+      <p class="compare-memo" id="compare-memo-0"></p>
+      <p class="compare-memo" id="compare-memo-1"></p>
+    </div>
+
+    <button type="button" class="button-primary button-wide" id="compare-again-button">다른 사진 고르기</button>
+    <button type="button" class="button-plain button-wide" id="compare-close-button">닫기</button>
   </dialog>
 
   <!-- order.js(정렬 순서 표)를 먼저 읽어야 app.js가 쓸 수 있음 -->

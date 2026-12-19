@@ -1714,6 +1714,7 @@ function makeReminderItem(item) {
   button.appendChild(dday);
   button.addEventListener("click", function () {
     showScreen("screen-records");
+    showRecordsPanel("clinic"); // 사진 일지 탭을 보고 있었어도 피부과 탭으로
     openPackageDetail(pkg.id);
   });
 
@@ -2070,9 +2071,781 @@ document.addEventListener("visibilitychange", function () {
 
 
 // =====================================================
+// ===== 관리 기록 · 탭 바꾸기 (피부과 / 사진 일지) =====
+// =====================================================
+
+const recordsTabs = document.querySelectorAll("#screen-records .sub-tab");
+
+// name: "clinic"(피부과) 또는 "photos"(사진 일지)
+function showRecordsPanel(name) {
+  recordsTabs.forEach(function (tab) {
+    const isActive = tab.dataset.panel === name;
+    tab.classList.toggle("is-active", isActive);
+    tab.setAttribute("aria-selected", isActive ? "true" : "false");
+    document.getElementById("panel-" + tab.dataset.panel).hidden = !isActive;
+  });
+
+  // 위쪽 + 버튼은 시술 패키지 추가용이라 피부과 탭에서만 보임
+  // (자리는 그대로 두어 제목 줄 높이가 바뀌지 않게)
+  addPackageButton.style.visibility = name === "clinic" ? "" : "hidden";
+
+  // 탭을 바꾸면 비교할 사진 고르기는 끝냄
+  stopCompareMode();
+}
+
+recordsTabs.forEach(function (tab) {
+  tab.addEventListener("click", function () {
+    showRecordsPanel(tab.dataset.panel);
+  });
+});
+
+
+// =====================================================
+// ===== 관리 기록 · 사진 일지 =====
+// =====================================================
+// 얼굴 사진을 찍거나 앨범에서 골라, 날짜·컨디션·피부 상태 막대·요약과 함께 저장한다.
+// 사진은 커서 localStorage(약 5MB) 대신 IndexedDB(브라우저 안의 더 큰 저장소)에 저장한다.
+// 저장 전에 가로 1080px 정도로 줄이고, 격자에 보여 줄 작은 사진(가로 360px)도 따로 만든다.
+
+// IndexedDB 이름과 그 안의 "사진" 보관함 이름
+// 저장 모양: { id, date: "2026-12-19", condition: "good" | "normal" | "bad",
+//   levels: { oil: 0~5, dryness: 0~5, heat: 0~5, inflammation: 0~5, itch: 0~5 },
+//   memo: 글로 쓴 요약 (화면에는 "요약"으로 보임),
+//   image: 사진 파일(가로 1080px 이하), thumb: 작은 사진 파일(가로 360px 이하), createdAt }
+// levels가 없는 예전 기록은 모두 0(없음)으로 보여 준다.
+const PHOTO_DB_NAME = "myVanity";
+const PHOTO_STORE = "photos";
+
+const PHOTO_MAX_WIDTH = 1080; // 저장할 사진 가로 크기
+const THUMB_MAX_WIDTH = 360; // 격자에 보여 줄 작은 사진 가로 크기
+
+const CONDITION_LABELS = {
+  good: "좋음",
+  normal: "보통",
+  bad: "나쁨",
+};
+
+// 피부 상태 막대 목록. 항목을 더하거나 이름을 바꾸려면 여기만 고치면 된다.
+const SKIN_LEVELS = [
+  { key: "oil", label: "유분기" },
+  { key: "dryness", label: "건조함" },
+  { key: "heat", label: "열감" },
+  { key: "inflammation", label: "염증" },
+  { key: "itch", label: "가려움" },
+];
+
+// 막대 숫자(0~5) → 화면 글자
+const LEVEL_WORDS = ["없음", "아주 낮음", "낮음", "보통", "높음", "아주 높음"];
+const LEVEL_MAX = LEVEL_WORDS.length - 1;
+
+const photoGrid = document.getElementById("photo-grid");
+const levelList = document.getElementById("level-list");
+const cameraInput = document.getElementById("camera-input");
+const albumInput = document.getElementById("album-input");
+
+const photoDialog = document.getElementById("photo-dialog");
+const photoForm = document.getElementById("photo-form");
+const photoDialogTitle = document.getElementById("photo-dialog-title");
+const photoPreview = document.getElementById("photo-preview");
+const photoSaveButton = document.getElementById("photo-save-button");
+const photoDeleteButton = document.getElementById("photo-delete-button");
+
+// 수정 중인 사진 id (새로 추가할 때는 null)
+let photoEditingId = null;
+// 새로 추가할 때 줄여 둔 사진 { image, thumb } (저장 버튼을 누르면 이걸 저장)
+let pendingPhoto = null;
+// 격자·미리 보기에 쓰고 있는 임시 사진 주소들 (다시 그릴 때 정리해서 메모리를 아낌)
+let gridUrls = [];
+let previewUrl = null;
+
+
+// ----- IndexedDB 읽고 쓰기 -----
+// IndexedDB는 결과가 "나중에" 오기 때문에 Promise(끝나면 알려 주는 약속)로 감싸서 쓴다.
+
+let photoDbPromise = null;
+
+function openPhotoDb() {
+  if (!photoDbPromise) {
+    photoDbPromise = new Promise(function (resolve, reject) {
+      if (!window.indexedDB) {
+        reject(new Error("이 브라우저는 IndexedDB를 쓸 수 없어요."));
+        return;
+      }
+      const request = indexedDB.open(PHOTO_DB_NAME, 1);
+      // 처음 열 때만: "사진" 보관함 만들기
+      request.onupgradeneeded = function () {
+        request.result.createObjectStore(PHOTO_STORE, { keyPath: "id" });
+      };
+      request.onsuccess = function () {
+        resolve(request.result);
+      };
+      request.onerror = function () {
+        reject(request.error);
+      };
+    });
+    // 실패했으면 다음에 다시 시도할 수 있게
+    photoDbPromise.catch(function () {
+      photoDbPromise = null;
+    });
+  }
+  return photoDbPromise;
+}
+
+// 보관함에 일 하나 시키기. mode: "readonly"(읽기) 또는 "readwrite"(쓰기)
+function photoRequest(mode, work) {
+  return openPhotoDb().then(function (db) {
+    return new Promise(function (resolve, reject) {
+      const transaction = db.transaction(PHOTO_STORE, mode);
+      const request = work(transaction.objectStore(PHOTO_STORE));
+      transaction.oncomplete = function () {
+        resolve(request.result);
+      };
+      transaction.onerror = function () {
+        reject(transaction.error);
+      };
+      transaction.onabort = function () {
+        reject(transaction.error);
+      };
+    });
+  });
+}
+
+function getAllPhotos() {
+  return photoRequest("readonly", function (store) {
+    return store.getAll();
+  });
+}
+
+function getPhoto(id) {
+  return photoRequest("readonly", function (store) {
+    return store.get(id);
+  });
+}
+
+function putPhoto(record) {
+  return photoRequest("readwrite", function (store) {
+    return store.put(record);
+  });
+}
+
+function deletePhoto(id) {
+  return photoRequest("readwrite", function (store) {
+    return store.delete(id);
+  });
+}
+
+// 저장소 문제를 쉬운 말로 알려 줌
+function alertPhotoError(error) {
+  console.error(error);
+  if (error && error.name === "QuotaExceededError") {
+    alert("저장 공간이 부족해서 사진을 저장하지 못했어요. 필요 없는 사진을 지운 뒤 다시 해 주세요.");
+  } else {
+    alert("사진 저장소를 쓰지 못했어요. 이 브라우저에서는 사진 일지가 안 될 수 있어요.\n(" +
+      (error && error.message ? error.message : error) + ")");
+  }
+}
+
+
+// ----- 사진 줄이기 -----
+
+// 고른 사진 파일을 그림으로 읽기
+function loadImage(file) {
+  return new Promise(function (resolve, reject) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      reject(new Error("사진을 읽지 못했어요. 다른 사진으로 해 주세요."));
+    };
+    img.src = url;
+  });
+}
+
+// 그림을 가로 maxWidth 이하로 줄여 JPEG 파일로 만들기 (작은 사진은 키우지 않음)
+function resizeImage(img, maxWidth) {
+  const scale = Math.min(1, maxWidth / img.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise(function (resolve, reject) {
+    canvas.toBlob(function (blob) {
+      if (blob) resolve(blob);
+      else reject(new Error("사진을 줄이지 못했어요."));
+    }, "image/jpeg", 0.85);
+  });
+}
+
+
+// ----- 격자 그리기 -----
+
+// "2026-12-19" → "12/19"
+function shortDate(text) {
+  const parts = text.split("-");
+  return Number(parts[1]) + "/" + Number(parts[2]);
+}
+
+// 컨디션 점 하나
+function makeConditionDot(condition) {
+  const dot = document.createElement("span");
+  dot.className = "condition-dot is-" + condition;
+  dot.setAttribute("aria-hidden", "true");
+  return dot;
+}
+
+// 격자 칸 하나 (누르면 수정 창. 비교할 사진 고르는 중이면 고르기)
+function makePhotoCell(photo) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "photo-cell";
+  button.dataset.id = photo.id;
+  button.setAttribute(
+    "aria-label",
+    photo.date + " 사진, 컨디션 " + CONDITION_LABELS[photo.condition] + (photo.memo ? ", " + photo.memo : "")
+  );
+
+  const url = URL.createObjectURL(photo.thumb || photo.image);
+  gridUrls.push(url);
+  const img = document.createElement("img");
+  img.src = url;
+  img.alt = "";
+
+  const dot = makeConditionDot(photo.condition);
+  dot.classList.add("photo-cell-dot");
+
+  const date = document.createElement("span");
+  date.className = "photo-cell-date";
+  date.textContent = shortDate(photo.date);
+
+  // 비교할 사진으로 골랐을 때 보이는 번호 (1, 2)
+  const pick = document.createElement("span");
+  pick.className = "photo-cell-pick";
+  pick.setAttribute("aria-hidden", "true");
+
+  button.appendChild(img);
+  button.appendChild(dot);
+  button.appendChild(date);
+  button.appendChild(pick);
+  button.addEventListener("click", function () {
+    if (compareMode) {
+      toggleComparePick(photo.id);
+    } else {
+      openPhotoForEdit(photo.id);
+    }
+  });
+
+  li.appendChild(button);
+  return li;
+}
+
+function renderPhotos() {
+  return getAllPhotos().then(function (photos) {
+    // 최신순: 날짜가 늦은 것이 먼저, 같은 날이면 나중에 넣은 것이 먼저
+    photos.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return b.createdAt - a.createdAt;
+    });
+
+    // 지난번에 만든 임시 사진 주소 정리
+    gridUrls.forEach(function (url) {
+      URL.revokeObjectURL(url);
+    });
+    gridUrls = [];
+    photoGrid.innerHTML = "";
+    photoCount = photos.length;
+
+    // 사진이 2장보다 적어지면 비교 고르기를 끝냄
+    if (photos.length < 2) stopCompareMode();
+
+    if (photos.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty photo-grid-empty";
+      li.textContent = "아직 사진이 없어요. '사진 찍기'로 오늘 얼굴을 남겨 보세요.";
+      photoGrid.appendChild(li);
+      return;
+    }
+    photos.forEach(function (photo) {
+      photoGrid.appendChild(makePhotoCell(photo));
+    });
+    showComparePicks(); // 고르는 중이었으면 고른 표시를 다시 붙임
+  }).catch(function (error) {
+    console.error(error);
+    photoGrid.innerHTML = "";
+    const li = document.createElement("li");
+    li.className = "empty photo-grid-empty";
+    li.textContent = "이 브라우저에서는 사진을 불러오지 못했어요.";
+    photoGrid.appendChild(li);
+  });
+}
+
+
+// ----- 추가·수정 창 -----
+
+function setPreview(blob) {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  photoPreview.src = previewUrl;
+}
+
+// ----- 피부 상태 막대 -----
+
+// 막대 옆 글자: "3 · 보통"
+function levelText(value) {
+  return value + " · " + LEVEL_WORDS[value];
+}
+
+// 창 안에 막대 5개 만들기 (처음 한 번만)
+function buildLevelSliders() {
+  SKIN_LEVELS.forEach(function (item) {
+    const row = document.createElement("div");
+    row.className = "level-row";
+
+    const head = document.createElement("div");
+    head.className = "level-head";
+    const name = document.createElement("label");
+    name.className = "level-name";
+    name.htmlFor = "level-" + item.key;
+    name.textContent = item.label;
+    const value = document.createElement("output");
+    value.className = "level-value";
+    value.id = "level-value-" + item.key;
+    value.htmlFor = "level-" + item.key;
+    head.appendChild(name);
+    head.appendChild(value);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "level-slider";
+    slider.id = "level-" + item.key;
+    slider.name = "level-" + item.key;
+    slider.min = "0";
+    slider.max = String(LEVEL_MAX);
+    slider.step = "1";
+    slider.value = "0";
+    // 움직일 때마다 옆 글자를 바꿈
+    slider.addEventListener("input", function () {
+      showLevel(item.key, Number(slider.value));
+    });
+
+    // 막대 아래 양 끝 글자: 낮음 ……… 높음
+    const ends = document.createElement("div");
+    ends.className = "level-ends";
+    ends.setAttribute("aria-hidden", "true");
+    const low = document.createElement("span");
+    low.textContent = "낮음";
+    const high = document.createElement("span");
+    high.textContent = "높음";
+    ends.appendChild(low);
+    ends.appendChild(high);
+
+    row.appendChild(head);
+    row.appendChild(slider);
+    row.appendChild(ends);
+    levelList.appendChild(row);
+  });
+}
+
+// 막대 하나를 value(0~5)로 맞추고 옆 글자도 바꿈
+function showLevel(key, value) {
+  const slider = document.getElementById("level-" + key);
+  slider.value = String(value);
+  slider.setAttribute("aria-valuetext", LEVEL_WORDS[value]);
+  document.getElementById("level-value-" + key).textContent = levelText(value);
+}
+
+// 저장된 값(없으면 0)으로 막대 5개 맞추기
+function setLevels(levels) {
+  SKIN_LEVELS.forEach(function (item) {
+    showLevel(item.key, levelOf(levels, item.key));
+  });
+}
+
+// 저장된 막대 값 하나 (없거나 이상한 값이면 0)
+function levelOf(levels, key) {
+  const saved = levels ? Number(levels[key]) : 0;
+  return saved >= 0 && saved <= LEVEL_MAX ? Math.round(saved) : 0;
+}
+
+// 막대 5개의 지금 값 읽기
+function readLevels() {
+  const levels = {};
+  SKIN_LEVELS.forEach(function (item) {
+    levels[item.key] = Number(document.getElementById("level-" + item.key).value);
+  });
+  return levels;
+}
+
+buildLevelSliders();
+
+
+// 새 사진: 줄여 둔 사진을 미리 보여 주고, 날짜는 오늘·컨디션은 보통·막대는 모두 0(없음)으로 시작
+function openPhotoForNew(resized) {
+  photoForm.reset();
+  photoEditingId = null;
+  pendingPhoto = resized;
+  photoDialogTitle.textContent = "사진 기록";
+  setPreview(resized.image);
+  photoForm.elements.date.value = todayString();
+  photoForm.elements.condition.value = "normal";
+  setLevels(null);
+  photoDeleteButton.hidden = true;
+  photoSaveButton.disabled = false;
+  photoDialog.showModal();
+}
+
+// 저장된 사진 고치기
+function openPhotoForEdit(id) {
+  getPhoto(id).then(function (photo) {
+    if (!photo) {
+      renderPhotos();
+      return;
+    }
+    photoForm.reset();
+    photoEditingId = id;
+    pendingPhoto = null;
+    photoDialogTitle.textContent = "사진 기록 수정";
+    setPreview(photo.image);
+    photoForm.elements.date.value = photo.date;
+    photoForm.elements.condition.value = photo.condition;
+    photoForm.elements.memo.value = photo.memo || "";
+    setLevels(photo.levels);
+    photoDeleteButton.hidden = false;
+    photoSaveButton.disabled = false;
+    photoDialog.showModal();
+  }).catch(alertPhotoError);
+}
+
+// 사진을 찍거나 고르면: 줄이고 → 창 열기
+function handlePhotoFile(input) {
+  const file = input.files && input.files[0];
+  input.value = ""; // 같은 사진을 다시 골라도 알아채도록 비워 둠
+  if (!file) return;
+
+  loadImage(file).then(function (img) {
+    return Promise.all([resizeImage(img, PHOTO_MAX_WIDTH), resizeImage(img, THUMB_MAX_WIDTH)]);
+  }).then(function (blobs) {
+    openPhotoForNew({ image: blobs[0], thumb: blobs[1] });
+  }).catch(function (error) {
+    console.error(error);
+    alert(error.message || "사진을 읽지 못했어요.");
+  });
+}
+
+cameraInput.addEventListener("change", function () {
+  handlePhotoFile(cameraInput);
+});
+albumInput.addEventListener("change", function () {
+  handlePhotoFile(albumInput);
+});
+
+document.getElementById("take-photo-button").addEventListener("click", function () {
+  cameraInput.click();
+});
+document.getElementById("pick-photo-button").addEventListener("click", function () {
+  albumInput.click();
+});
+
+// 저장 버튼
+photoForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  const f = photoForm.elements;
+  const data = {
+    date: f.date.value,
+    condition: f.condition.value || "normal",
+    levels: readLevels(),
+    memo: f.memo.value.trim(), // 요약
+  };
+
+  // 저장하는 동안 두 번 눌리지 않게
+  photoSaveButton.disabled = true;
+
+  let saving;
+  if (photoEditingId) {
+    // 수정: 사진은 그대로, 날짜·컨디션·막대·요약만 바꿈
+    saving = getPhoto(photoEditingId).then(function (photo) {
+      if (!photo) return;
+      return putPhoto(Object.assign(photo, data));
+    });
+  } else {
+    if (!pendingPhoto) {
+      photoDialog.close();
+      return;
+    }
+    data.id = makeId();
+    data.image = pendingPhoto.image;
+    data.thumb = pendingPhoto.thumb;
+    data.createdAt = Date.now();
+    saving = putPhoto(data);
+  }
+
+  saving.then(function () {
+    photoDialog.close();
+    return renderPhotos();
+  }).catch(function (error) {
+    photoSaveButton.disabled = false;
+    alertPhotoError(error);
+  });
+});
+
+document.getElementById("photo-cancel-button").addEventListener("click", function () {
+  photoDialog.close();
+});
+
+// 삭제 버튼
+photoDeleteButton.addEventListener("click", function () {
+  if (!confirm("이 사진을 삭제할까요? 되돌릴 수 없어요.")) return;
+  deletePhoto(photoEditingId).then(function () {
+    photoDialog.close();
+    return renderPhotos();
+  }).catch(alertPhotoError);
+});
+
+// 창이 닫히면(저장·취소·Esc) 미리 보기 정리
+photoDialog.addEventListener("close", function () {
+  pendingPhoto = null;
+  photoEditingId = null;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  photoPreview.removeAttribute("src");
+});
+
+
+// =====================================================
+// ===== 관리 기록 · 사진 일지 · 두 장 비교 =====
+// =====================================================
+// "두 장 비교하기"를 누르면 격자에서 사진 두 장을 고를 수 있다.
+// 두 장을 고르면 비교 창이 열려, 위에 두 날짜와 그 사이 며칠이 지났는지,
+// 아래에 사진을 나란히 보여 준다 (날짜가 이른 사진이 왼쪽).
+
+const compareButton = document.getElementById("compare-button");
+const compareBar = document.getElementById("compare-bar");
+const compareBarText = document.getElementById("compare-bar-text");
+const compareDialog = document.getElementById("compare-dialog");
+const compareGap = document.getElementById("compare-gap");
+
+// 비교할 사진을 고르는 중인지
+let compareMode = false;
+// 고른 사진 id (고른 순서대로, 최대 2개)
+let comparePicks = [];
+// 지금 저장된 사진 수 (renderPhotos가 채움)
+let photoCount = 0;
+// 비교 창에 쓰고 있는 임시 사진 주소 (창을 닫을 때 정리)
+let compareUrls = [];
+
+// 고르기 시작
+function startCompareMode() {
+  if (photoCount < 2) {
+    alert("사진이 2장 이상 있어야 비교할 수 있어요.");
+    return;
+  }
+  compareMode = true;
+  comparePicks = [];
+  showComparePicks();
+}
+
+// 고르기 끝 (취소, 비교 창 열림, 탭 바꿈 등)
+function stopCompareMode() {
+  compareMode = false;
+  comparePicks = [];
+  showComparePicks();
+}
+
+// 고른 상태를 화면에 표시: 안내 줄, 격자 칸의 번호
+function showComparePicks() {
+  compareBar.hidden = !compareMode;
+  compareButton.hidden = compareMode;
+  photoGrid.classList.toggle("is-picking", compareMode);
+  compareBarText.textContent = "비교할 사진 2장을 눌러 주세요 (" + comparePicks.length + "/2)";
+
+  photoGrid.querySelectorAll(".photo-cell").forEach(function (cell) {
+    const index = comparePicks.indexOf(cell.dataset.id);
+    const picked = compareMode && index !== -1;
+    cell.classList.toggle("is-picked", picked);
+    cell.querySelector(".photo-cell-pick").textContent = picked ? index + 1 : "";
+    // 고르는 중일 때만 "골랐음/안 골랐음"을 화면 읽기 프로그램에 알려 줌
+    if (compareMode) {
+      cell.setAttribute("aria-pressed", picked ? "true" : "false");
+    } else {
+      cell.removeAttribute("aria-pressed");
+    }
+  });
+}
+
+// 격자 칸을 눌렀을 때: 고르거나 고른 것을 풀기. 두 장이 되면 비교 창 열기
+function toggleComparePick(id) {
+  if (comparePicks.includes(id)) {
+    comparePicks = comparePicks.filter(function (pickedId) {
+      return pickedId !== id;
+    });
+  } else {
+    comparePicks.push(id);
+  }
+  showComparePicks();
+
+  if (comparePicks.length === 2) {
+    const ids = comparePicks.slice();
+    stopCompareMode();
+    openCompare(ids);
+  }
+}
+
+// 두 날짜 사이 며칠 지났는지 글자
+function gapText(earlier, later) {
+  const days = countDays(earlier, later) - 1;
+  if (days === 0) return "같은 날";
+  return days + "일 지남";
+}
+
+// 비교 창 위쪽 날짜 칸 하나: 날짜 + 컨디션 점
+function fillCompareDate(element, photo) {
+  element.innerHTML = "";
+  const date = document.createElement("span");
+  date.className = "compare-date-text";
+  date.textContent = photo.date;
+  const condition = document.createElement("span");
+  condition.className = "compare-condition";
+  condition.appendChild(makeConditionDot(photo.condition));
+  condition.appendChild(document.createTextNode(" " + (CONDITION_LABELS[photo.condition] || "")));
+  element.appendChild(date);
+  element.appendChild(condition);
+}
+
+function clearCompareUrls() {
+  compareUrls.forEach(function (url) {
+    URL.revokeObjectURL(url);
+  });
+  compareUrls = [];
+}
+
+// 비교 창 열기 (ids: 사진 id 두 개)
+function openCompare(ids) {
+  Promise.all([getPhoto(ids[0]), getPhoto(ids[1])]).then(function (photos) {
+    if (!photos[0] || !photos[1]) {
+      renderPhotos();
+      return;
+    }
+    // 날짜가 이른 사진이 왼쪽 (같은 날이면 먼저 넣은 사진이 왼쪽)
+    photos.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return a.createdAt - b.createdAt;
+    });
+
+    clearCompareUrls();
+    photos.forEach(function (photo, index) {
+      fillCompareDate(document.getElementById("compare-date-" + index), photo);
+      const url = URL.createObjectURL(photo.image);
+      compareUrls.push(url);
+      const img = document.getElementById("compare-photo-" + index);
+      img.src = url;
+      img.alt = photo.date + " 사진";
+    });
+    compareGap.textContent = gapText(photos[0].date, photos[1].date);
+    fillCompareLevels(photos);
+    photos.forEach(function (photo, index) {
+      const memo = document.getElementById("compare-memo-" + index);
+      memo.textContent = photo.memo || "요약 없음";
+      memo.classList.toggle("is-empty", !photo.memo);
+    });
+
+    compareDialog.showModal();
+  }).catch(alertPhotoError);
+}
+
+// 읽기 전용 작은 막대 하나: 민트로 채운 정도 + "4 · 높음"
+function makeMiniBar(value, label, side) {
+  const wrap = document.createElement("div");
+  wrap.className = "mini-level";
+
+  const bar = document.createElement("div");
+  bar.className = "mini-bar";
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", side + " " + label + " " + value + "/" + LEVEL_MAX + " " + LEVEL_WORDS[value]);
+  const fill = document.createElement("div");
+  fill.className = "mini-bar-fill";
+  fill.style.width = (value / LEVEL_MAX) * 100 + "%";
+  bar.appendChild(fill);
+
+  const text = document.createElement("span");
+  text.className = "mini-level-text";
+  text.setAttribute("aria-hidden", "true");
+  text.textContent = levelText(value);
+
+  wrap.appendChild(bar);
+  wrap.appendChild(text);
+  return wrap;
+}
+
+// 피부 상태: 항목마다 이름 + 달라진 정도(↑2 / ↓1 / 그대로), 아래에 왼쪽·오른쪽 사진의 막대
+function fillCompareLevels(photos) {
+  const list = document.getElementById("compare-levels");
+  list.innerHTML = "";
+
+  SKIN_LEVELS.forEach(function (item) {
+    const before = levelOf(photos[0].levels, item.key);
+    const after = levelOf(photos[1].levels, item.key);
+
+    const row = document.createElement("div");
+    row.className = "compare-level-row";
+
+    const head = document.createElement("div");
+    head.className = "level-head";
+    const name = document.createElement("span");
+    name.className = "level-name";
+    name.textContent = item.label;
+    const change = document.createElement("span");
+    change.className = "level-change";
+    const diff = after - before;
+    if (diff > 0) {
+      change.textContent = "↑" + diff + " 높아짐";
+    } else if (diff < 0) {
+      change.textContent = "↓" + -diff + " 낮아짐";
+    } else {
+      change.textContent = "그대로";
+    }
+    head.appendChild(name);
+    head.appendChild(change);
+
+    const bars = document.createElement("div");
+    bars.className = "compare-level-bars";
+    bars.appendChild(makeMiniBar(before, item.label, "왼쪽 사진"));
+    bars.appendChild(makeMiniBar(after, item.label, "오른쪽 사진"));
+
+    row.appendChild(head);
+    row.appendChild(bars);
+    list.appendChild(row);
+  });
+}
+
+compareButton.addEventListener("click", startCompareMode);
+document.getElementById("compare-cancel-button").addEventListener("click", stopCompareMode);
+
+document.getElementById("compare-close-button").addEventListener("click", function () {
+  compareDialog.close();
+});
+
+// "다른 사진 고르기": 창을 닫고 바로 다시 고르기
+document.getElementById("compare-again-button").addEventListener("click", function () {
+  compareDialog.close();
+  startCompareMode();
+});
+
+compareDialog.addEventListener("close", function () {
+  clearCompareUrls();
+  document.getElementById("compare-photo-0").removeAttribute("src");
+  document.getElementById("compare-photo-1").removeAttribute("src");
+});
+
+
+// =====================================================
 // ===== 처음 열었을 때 =====
 // =====================================================
 // 맨 아래에 둬야 위에서 만든 것들을 모두 쓸 수 있음
 migrateOldRoutines(); // 예전 루틴(아침 1개·저녁 1개)이 있으면 새 모양으로 한 번만 옮김
 renderProducts(); // 안에서 renderRoutines()도 함께 부름
 renderPackages();
+renderPhotos();
