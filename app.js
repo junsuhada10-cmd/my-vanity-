@@ -1,0 +1,1335 @@
+// ===== 탭 바꾸기 =====
+// 아래 탭을 누르면 그 탭에 맞는 화면만 보이고, 나머지 화면은 숨긴다.
+
+const tabs = document.querySelectorAll(".tab");
+const screens = document.querySelectorAll(".screen");
+
+function showScreen(screenId) {
+  // 1) 화면: 고른 것만 보이고 나머지는 숨김
+  screens.forEach(function (screen) {
+    screen.hidden = screen.id !== screenId;
+  });
+
+  // 2) 탭: 고른 탭만 민트색으로 표시
+  tabs.forEach(function (tab) {
+    const isActive = tab.dataset.screen === screenId;
+    tab.classList.toggle("is-active", isActive);
+    if (isActive) {
+      tab.setAttribute("aria-current", "page");
+    } else {
+      tab.removeAttribute("aria-current");
+    }
+  });
+
+  // 3) 새 화면은 맨 위부터 보이게
+  window.scrollTo(0, 0);
+
+  // 4) "오늘" 화면은 열 때마다 오늘로 돌아가서 다시 그림 (날짜가 바뀌었을 수도 있으니)
+  if (screenId === "screen-today") {
+    previewDayKey = null;
+    renderToday();
+  }
+}
+
+tabs.forEach(function (tab) {
+  tab.addEventListener("click", function () {
+    showScreen(tab.dataset.screen);
+  });
+});
+
+
+// =====================================================
+// ===== 내 화장품 =====
+// =====================================================
+// 화장품 목록을 브라우저 저장소(localStorage)에 저장하고,
+// "지금 쓰는 중"과 "예전에 쓴 것"으로 나눠 보여 준다.
+
+// 브라우저 저장소에 저장할 때 쓰는 이름표
+const PRODUCTS_KEY = "myVanity.products";
+
+// 상태 값 → 화면에 보일 글자
+const STATUS_LABELS = {
+  using: "사용 중",
+  finished: "다 씀",
+  stopped: "중단",
+};
+
+// 화면에서 쓸 요소들 찾아 두기
+const addProductButton = document.getElementById("add-product-button");
+const listCurrent = document.getElementById("list-current");
+const listPast = document.getElementById("list-past");
+const countCurrent = document.getElementById("count-current");
+const countPast = document.getElementById("count-past");
+const productDialog = document.getElementById("product-dialog");
+const productForm = document.getElementById("product-form");
+const productDialogTitle = document.getElementById("product-dialog-title");
+const cancelButton = document.getElementById("cancel-button");
+const deleteButton = document.getElementById("delete-button");
+
+// 지금 수정 중인 제품의 id (새로 추가할 때는 null)
+let editingId = null;
+
+// "종류" 선택 칸 채우기: order.js의 목록 + 맨 끝에 "기타"
+function fillCategoryOptions() {
+  const select = productForm.elements.category;
+  select.innerHTML = "";
+  CATEGORY_ORDER.concat(["기타"]).forEach(function (category) {
+    const option = document.createElement("option");
+    option.value = category;
+    option.textContent = category;
+    select.appendChild(option);
+  });
+}
+
+fillCategoryOptions();
+
+
+// ----- 저장소에서 읽고 쓰기 -----
+
+function loadProducts() {
+  try {
+    const saved = localStorage.getItem(PRODUCTS_KEY);
+    const list = saved ? JSON.parse(saved) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (error) {
+    // 저장된 내용이 깨져 있으면 빈 목록으로 시작
+    return [];
+  }
+}
+
+function saveProducts(list) {
+  localStorage.setItem(PRODUCTS_KEY, JSON.stringify(list));
+}
+
+// 제품마다 겹치지 않는 번호 만들기
+function makeId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+
+// ----- 목록 그리기 -----
+
+// 25000 → "25,000원"
+function formatPrice(price) {
+  return Number(price).toLocaleString("ko-KR") + "원";
+}
+
+
+// ----- 날짜 계산 -----
+
+// 오늘 날짜를 "2026-12-19" 형식으로
+function todayString() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return now.getFullYear() + "-" + month + "-" + day;
+}
+
+// "2026-12-19" → 날짜 (우리나라 시간 기준)
+function parseDate(text) {
+  const parts = text.split("-");
+  return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+}
+
+// 시작일부터 끝 날까지 며칠인지 (시작일 = 1일째)
+function countDays(startText, endText) {
+  const oneDay = 24 * 60 * 60 * 1000;
+  const diff = Math.round((parseDate(endText) - parseDate(startText)) / oneDay);
+  return diff + 1;
+}
+
+// 카드에 보일 "며칠째" 글자. 시작일이 없으면 빈 글자
+function daysText(product) {
+  if (!product.startDate) return "";
+
+  if (product.status === "using") {
+    const days = countDays(product.startDate, todayString());
+    if (days < 1) return "아직 시작 전";
+    return days + "일째 쓰는 중";
+  }
+
+  // 예전 제품: 종료일이 있어야 계산할 수 있음
+  if (!product.endDate) return "";
+  const total = countDays(product.startDate, product.endDate);
+  if (total < 1) return "";
+  return "총 " + total + "일 사용";
+}
+
+// 제품 한 개를 카드로 만들기
+function makeProductItem(product) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "product-item";
+
+  // 첫 줄: 제품명
+  const name = document.createElement("span");
+  name.className = "product-name";
+  name.textContent = product.name;
+
+  // 둘째 줄: 브랜드 · 종류 · 용량 · 가격
+  const infoParts = [];
+  if (product.brand) infoParts.push(product.brand);
+  if (product.category) infoParts.push(product.category);
+  if (product.volume !== "") infoParts.push(product.volume + "ml");
+  if (product.price !== "") infoParts.push(formatPrice(product.price));
+  const info = document.createElement("span");
+  info.className = "product-info";
+  info.textContent = infoParts.join(" · ");
+
+  // 셋째 줄: 시작일 ~ 종료일 · (예전 것이면) 상태
+  const dateParts = [];
+  if (product.status === "using") {
+    if (product.startDate) dateParts.push(product.startDate + " 시작");
+  } else {
+    if (product.startDate || product.endDate) {
+      dateParts.push((product.startDate || "?") + " ~ " + (product.endDate || "?"));
+    }
+    dateParts.push(STATUS_LABELS[product.status]);
+  }
+  const dates = document.createElement("span");
+  dates.className = "product-info";
+  dates.textContent = dateParts.join(" · ");
+
+  // 넷째 줄: 며칠째 쓰는 중 / 총 며칠 사용
+  const days = document.createElement("span");
+  days.className = "product-days";
+  days.textContent = daysText(product);
+
+  button.appendChild(name);
+  if (infoParts.length) button.appendChild(info);
+  if (dateParts.length) button.appendChild(dates);
+  if (days.textContent) button.appendChild(days);
+
+  // 누르면 수정 창 열기
+  button.addEventListener("click", function () {
+    openForm(product);
+  });
+
+  const row = document.createElement("div");
+  row.className = "product-row";
+  row.appendChild(button);
+
+  // 지금 쓰는 제품에만 "다 썼어요" 버튼
+  if (product.status === "using") {
+    const finishButton = document.createElement("button");
+    finishButton.type = "button";
+    finishButton.className = "finish-button";
+    finishButton.textContent = "다 썼어요";
+    finishButton.setAttribute("aria-label", product.name + " 다 썼어요");
+    finishButton.addEventListener("click", function () {
+      finishProduct(product.id);
+    });
+    row.appendChild(finishButton);
+  }
+
+  li.appendChild(row);
+  return li;
+}
+
+// "다 썼어요": 상태를 "다 씀"으로, 종료일을 오늘로
+function finishProduct(id) {
+  const products = loadProducts();
+  const product = products.find(function (p) {
+    return p.id === id;
+  });
+  if (!product) return;
+  product.status = "finished";
+  product.endDate = todayString();
+  saveProducts(products);
+  renderProducts();
+}
+
+// 한 칸(목록)을 채우기. 비었으면 안내 문구
+function fillList(listElement, products, emptyText) {
+  listElement.innerHTML = "";
+  if (products.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = emptyText;
+    listElement.appendChild(li);
+    return;
+  }
+  products.forEach(function (product) {
+    listElement.appendChild(makeProductItem(product));
+  });
+}
+
+function renderProducts() {
+  // 최근에 등록한 것이 위로
+  const products = loadProducts().sort(function (a, b) {
+    return b.createdAt - a.createdAt;
+  });
+
+  const current = products.filter(function (p) {
+    return p.status === "using";
+  });
+  const past = products.filter(function (p) {
+    return p.status !== "using";
+  });
+
+  fillList(listCurrent, current, "지금 쓰는 화장품이 없어요. + 버튼으로 추가해 보세요.");
+  fillList(listPast, past, "예전에 쓴 화장품이 없어요.");
+
+  countCurrent.textContent = current.length;
+  countPast.textContent = past.length;
+
+  // 제품이 바뀌면(다 씀, 삭제, 종류 변경 등) 루틴 화면도 다시 그림
+  renderRoutines();
+}
+
+
+// ----- 추가·수정 창 -----
+
+// product가 없으면 "추가", 있으면 "수정"
+function openForm(product) {
+  productForm.reset();
+  fillCategoryOptions(); // 지난번에 붙인 "예전 종류" 칸을 지우고 새로 채움
+
+  // 예전에 저장한 종류(예: "앰플")가 지금 목록에 없으면
+  // 그 값이 사라지지 않게 선택 칸에 잠깐 붙여 둠
+  if (product && product.category && !CATEGORY_ORDER.concat(["기타"]).includes(product.category)) {
+    const option = document.createElement("option");
+    option.value = product.category;
+    option.textContent = product.category + " (예전 종류 · 새로 골라 주세요)";
+    productForm.elements.category.appendChild(option);
+  }
+
+  if (product) {
+    editingId = product.id;
+    productDialogTitle.textContent = "제품 수정";
+    productForm.elements.name.value = product.name;
+    productForm.elements.brand.value = product.brand;
+    productForm.elements.category.value = product.category;
+    productForm.elements.volume.value = product.volume;
+    productForm.elements.store.value = product.store;
+    productForm.elements.price.value = product.price;
+    productForm.elements.startDate.value = product.startDate;
+    productForm.elements.endDate.value = product.endDate || "";
+    productForm.elements.status.value = product.status;
+    deleteButton.hidden = false;
+  } else {
+    editingId = null;
+    productDialogTitle.textContent = "제품 추가";
+    productForm.elements.status.value = "using";
+    deleteButton.hidden = true;
+  }
+
+  productDialog.showModal();
+}
+
+// 저장 버튼
+productForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+
+  const f = productForm.elements;
+  const name = f.name.value.trim();
+  if (!name) {
+    // 띄어쓰기만 넣은 경우
+    f.name.value = "";
+    f.name.focus();
+    return;
+  }
+
+  const products = loadProducts();
+  const data = {
+    name: name,
+    brand: f.brand.value.trim(),
+    category: f.category.value,
+    volume: f.volume.value,
+    store: f.store.value.trim(),
+    price: f.price.value,
+    startDate: f.startDate.value, // 2026-12-19 형식
+    endDate: f.endDate.value,
+    status: f.status.value,
+  };
+
+  if (data.status === "using") {
+    // 다시 "사용 중"으로 바꾸면 종료일은 지움
+    data.endDate = "";
+  } else if (!data.endDate) {
+    // "다 씀"·"중단"인데 종료일이 비어 있으면 오늘로
+    data.endDate = todayString();
+  }
+
+  if (editingId) {
+    // 수정: 같은 id의 제품을 새 내용으로 바꿈
+    const index = products.findIndex(function (p) {
+      return p.id === editingId;
+    });
+    if (index !== -1) {
+      products[index] = Object.assign({}, products[index], data);
+    }
+  } else {
+    // 추가: 새 id를 붙여 목록에 넣음
+    data.id = makeId();
+    data.createdAt = Date.now();
+    products.push(data);
+  }
+
+  saveProducts(products);
+  renderProducts();
+  productDialog.close();
+});
+
+// 취소 버튼
+cancelButton.addEventListener("click", function () {
+  productDialog.close();
+});
+
+// 삭제 버튼
+deleteButton.addEventListener("click", function () {
+  const name = productForm.elements.name.value || "이 제품";
+  if (!confirm("'" + name + "'을(를) 삭제할까요? 되돌릴 수 없어요.")) {
+    return;
+  }
+  const products = loadProducts().filter(function (p) {
+    return p.id !== editingId;
+  });
+  saveProducts(products);
+  renderProducts();
+  productDialog.close();
+});
+
+// + 버튼
+addProductButton.addEventListener("click", function () {
+  openForm(null);
+});
+
+
+// =====================================================
+// ===== 루틴 =====
+// =====================================================
+// 이름 붙은 루틴(예: 기본 저녁, 각질 케어 저녁)을 여러 개 만들고,
+// 주간 표에서 요일마다 아침 루틴 1개·저녁 루틴 1개를 고른다.
+// 정렬 순서와 아침/저녁 제한은 order.js에 있다.
+
+// 루틴 목록 저장 이름표
+// 저장 모양: [{ id, name, time: "morning" 또는 "evening", steps: [제품 id, ...], createdAt }, ...]
+const ROUTINE_LIST_KEY = "myVanity.routineList";
+
+// 주간 표 저장 이름표
+// 저장 모양: { mon: { morning: 루틴 id 또는 "", evening: 루틴 id 또는 "" }, tue: ..., sun: ... }
+const WEEK_PLAN_KEY = "myVanity.weekPlan";
+
+// 예전(아침 1개·저녁 1개만 있던 때) 저장 이름표. 처음 한 번 옮길 때만 읽음
+const OLD_ROUTINES_KEY = "myVanity.routines";
+
+const TIME_LABELS = {
+  morning: "아침",
+  evening: "저녁",
+};
+const TIMES = ["morning", "evening"];
+
+// 요일: 저장용 이름표와 화면 글자 (월요일부터)
+const DAYS = [
+  { key: "mon", label: "월" },
+  { key: "tue", label: "화" },
+  { key: "wed", label: "수" },
+  { key: "thu", label: "목" },
+  { key: "fri", label: "금" },
+  { key: "sat", label: "토" },
+  { key: "sun", label: "일" },
+];
+
+// 화면에서 쓸 요소들 찾아 두기
+const weekBody = document.getElementById("week-body");
+const addRoutineButton = document.getElementById("add-routine-button");
+
+const routineInfoDialog = document.getElementById("routine-info-dialog");
+const routineInfoForm = document.getElementById("routine-info-form");
+const routineInfoTitle = document.getElementById("routine-info-title");
+const routineInfoCancel = document.getElementById("routine-info-cancel");
+
+const routineDetailDialog = document.getElementById("routine-detail-dialog");
+const routineDetailTitle = document.getElementById("routine-detail-title");
+const detailSteps = document.getElementById("detail-steps");
+
+const routineDialog = document.getElementById("routine-dialog");
+const routineForm = document.getElementById("routine-form");
+const routineDialogTitle = document.getElementById("routine-dialog-title");
+const pickList = document.getElementById("pick-list");
+const routineCancelButton = document.getElementById("routine-cancel-button");
+
+// 지금 상세 창에 열려 있는 루틴 id (닫혀 있으면 null)
+let detailRoutineId = null;
+// 이름 창에서 고치고 있는 루틴 id (새로 만들 때는 null)
+let infoEditingId = null;
+// 제품 고르기 창에서 고르고 있는 루틴 id
+let pickingRoutineId = null;
+
+
+// ----- 저장소에서 읽고 쓰기 -----
+
+function loadRoutineList() {
+  try {
+    const list = JSON.parse(localStorage.getItem(ROUTINE_LIST_KEY)) || [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (r) {
+      return r && r.id && TIMES.includes(r.time);
+    }).map(function (r) {
+      r.steps = Array.isArray(r.steps) ? r.steps : [];
+      return r;
+    });
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveRoutineList(list) {
+  localStorage.setItem(ROUTINE_LIST_KEY, JSON.stringify(list));
+}
+
+// 모든 칸이 "선택 안 함"인 주간 표
+function emptyWeekPlan() {
+  const plan = {};
+  DAYS.forEach(function (day) {
+    plan[day.key] = { morning: "", evening: "" };
+  });
+  return plan;
+}
+
+function loadWeekPlan() {
+  const plan = emptyWeekPlan();
+  try {
+    const saved = JSON.parse(localStorage.getItem(WEEK_PLAN_KEY)) || {};
+    DAYS.forEach(function (day) {
+      const savedDay = saved[day.key] || {};
+      TIMES.forEach(function (time) {
+        if (typeof savedDay[time] === "string") plan[day.key][time] = savedDay[time];
+      });
+    });
+  } catch (error) {
+    // 깨져 있으면 빈 표로 시작
+  }
+  return plan;
+}
+
+function saveWeekPlan(plan) {
+  localStorage.setItem(WEEK_PLAN_KEY, JSON.stringify(plan));
+}
+
+// 예전 모양(아침 1개·저녁 1개)을 새 모양으로 한 번만 옮기기
+// "기본 아침"·"기본 저녁" 루틴을 만들고 월~일 전부에 지정한다.
+// 예전 저장 내용은 혹시 몰라 지우지 않고 그대로 둔다.
+function migrateOldRoutines() {
+  if (localStorage.getItem(ROUTINE_LIST_KEY) !== null) return; // 이미 옮겼음
+
+  let old = null;
+  try {
+    old = JSON.parse(localStorage.getItem(OLD_ROUTINES_KEY));
+  } catch (error) {
+    old = null;
+  }
+  if (!old) return; // 예전 루틴이 없으면 빈 목록으로 시작
+
+  const now = Date.now();
+  const morning = {
+    id: makeId(),
+    name: "기본 아침",
+    time: "morning",
+    steps: Array.isArray(old.morning) ? old.morning : [],
+    createdAt: now,
+  };
+  const evening = {
+    id: makeId(),
+    name: "기본 저녁",
+    time: "evening",
+    steps: Array.isArray(old.evening) ? old.evening : [],
+    createdAt: now + 1,
+  };
+  saveRoutineList([morning, evening]);
+
+  const plan = emptyWeekPlan();
+  DAYS.forEach(function (day) {
+    plan[day.key].morning = morning.id;
+    plan[day.key].evening = evening.id;
+  });
+  saveWeekPlan(plan);
+}
+
+function findRoutine(list, id) {
+  return list.find(function (r) {
+    return r.id === id;
+  });
+}
+
+// 오늘 요일의 이름표 ("mon" ~ "sun")
+function todayKey() {
+  return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date().getDay()];
+}
+
+
+// ----- 순서와 제한 (order.js 표 사용) -----
+
+// 종류가 순서 표(order.js)에서 몇 번째 단계인지. 같은 줄이면 같은 번호, 표에 없으면 맨 뒤
+function categoryRank(category) {
+  const name = OLD_CATEGORY_NAMES[category] || category; // 예전 이름(예: "앰플")도 알아봄
+  const index = ROUTINE_STEPS.findIndex(function (step) {
+    return step.includes(name);
+  });
+  return index === -1 ? ROUTINE_STEPS.length : index;
+}
+
+// 두 제품이 같은 단계인지 (같은 단계끼리만 화살표로 순서를 바꿀 수 있음)
+function sameStep(a, b) {
+  return categoryRank(a.category) === categoryRank(b.category);
+}
+
+// 종류 순서대로 정렬 (같은 종류끼리는 원래 순서 유지)
+function sortByCategory(products) {
+  return products.slice().sort(function (a, b) {
+    return categoryRank(a.category) - categoryRank(b.category);
+  });
+}
+
+// 이 시간대에 넣을 수 없는 제품이면 이유를, 넣을 수 있으면 빈 글자를 돌려줌
+function notAllowedReason(product, time) {
+  if (time === "morning" && EVENING_ONLY.includes(product.category)) {
+    return product.category + " · 저녁에만 쓸 수 있어요";
+  }
+  if (time === "evening" && MORNING_ONLY.includes(product.category)) {
+    return product.category + " · 아침에만 쓸 수 있어요";
+  }
+  return "";
+}
+
+// "지금 쓰는 중"인 제품만
+function currentProducts() {
+  return loadProducts().filter(function (p) {
+    return p.status === "using";
+  });
+}
+
+// 루틴에 보여 줄 제품 목록 (정렬됨)
+// 다 썼거나 지웠거나, 종류가 바뀌어 이 시간대에 못 쓰게 된 제품은 빠짐
+function routineProducts(routine) {
+  const products = currentProducts();
+  const picked = [];
+  routine.steps.forEach(function (id) {
+    const product = products.find(function (p) {
+      return p.id === id;
+    });
+    if (product && !notAllowedReason(product, routine.time)) {
+      picked.push(product);
+    }
+  });
+  return sortByCategory(picked);
+}
+
+// 주간 표에서 이 루틴이 지정된 요일 글자들 (예: ["월", "수"])
+function daysOfRoutine(routine, plan) {
+  return DAYS.filter(function (day) {
+    return plan[day.key][routine.time] === routine.id;
+  }).map(function (day) {
+    return day.label;
+  });
+}
+
+
+// ----- 루틴 단계 (상세 창 안) -----
+
+// 화살표 버튼 하나 만들기 (direction: -1 = 위로, 1 = 아래로)
+function makeMoveButton(product, routineId, direction, enabled) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "move-button";
+  button.textContent = direction === -1 ? "↑" : "↓";
+  button.disabled = !enabled;
+  button.setAttribute(
+    "aria-label",
+    product.name + " " + (direction === -1 ? "위로" : "아래로") + " 옮기기"
+  );
+  button.addEventListener("click", function () {
+    moveInRoutine(routineId, product.id, direction);
+  });
+  return button;
+}
+
+// products: 화면에 보이는 순서대로 정렬된 목록, index: 이 제품의 위치
+function makeStepItem(products, index, routine) {
+  const product = products[index];
+  const stepNumber = index + 1;
+
+  // 바로 위·아래 제품이 같은 단계일 때만 그쪽으로 옮길 수 있음 (예: 세럼 ↔ 앰플)
+  const before = products[index - 1];
+  const after = products[index + 1];
+  const canMoveUp = Boolean(before) && sameStep(before, product);
+  const canMoveDown = Boolean(after) && sameStep(after, product);
+
+  const li = document.createElement("li");
+  const row = document.createElement("div");
+  row.className = "routine-step";
+
+  const number = document.createElement("span");
+  number.className = "step-number";
+  number.textContent = stepNumber;
+
+  const text = document.createElement("div");
+  text.className = "step-text";
+  const name = document.createElement("span");
+  name.className = "product-name";
+  name.textContent = product.name;
+  const info = document.createElement("span");
+  info.className = "product-info";
+  info.textContent = [product.brand, product.category].filter(Boolean).join(" · ");
+  text.appendChild(name);
+  if (info.textContent) text.appendChild(info);
+
+  const removeButton = document.createElement("button");
+  removeButton.type = "button";
+  removeButton.className = "remove-button";
+  removeButton.textContent = "빼기";
+  removeButton.setAttribute("aria-label", routine.name + "에서 " + product.name + " 빼기");
+  removeButton.addEventListener("click", function () {
+    removeFromRoutine(routine.id, product.id);
+  });
+
+  row.appendChild(number);
+  row.appendChild(text);
+  // 같은 종류가 두 개 이상일 때만 화살표를 보여 줌
+  if (canMoveUp || canMoveDown) {
+    row.appendChild(makeMoveButton(product, routine.id, -1, canMoveUp));
+    row.appendChild(makeMoveButton(product, routine.id, 1, canMoveDown));
+  }
+  row.appendChild(removeButton);
+  li.appendChild(row);
+  return li;
+}
+
+// 같은 종류 안에서 순서 바꾸기 (direction: -1 = 위로, 1 = 아래로)
+function moveInRoutine(routineId, id, direction) {
+  const list = loadRoutineList();
+  const routine = findRoutine(list, routineId);
+  if (!routine) return;
+
+  const shown = routineProducts(routine);
+  const from = shown.findIndex(function (p) {
+    return p.id === id;
+  });
+  const to = from + direction;
+
+  // 맨 끝이거나 다른 단계와는 바꾸지 않음
+  if (from === -1 || to < 0 || to >= shown.length) return;
+  if (!sameStep(shown[from], shown[to])) return;
+
+  // 두 제품 자리 바꾸기
+  const temp = shown[from];
+  shown[from] = shown[to];
+  shown[to] = temp;
+
+  // 화면 순서대로 저장. 지금 안 보이는 제품(다 쓴 것 등)은 뒤에 그대로 둠
+  const shownIds = shown.map(function (p) {
+    return p.id;
+  });
+  const hiddenIds = routine.steps.filter(function (savedId) {
+    return !shownIds.includes(savedId);
+  });
+  routine.steps = shownIds.concat(hiddenIds);
+
+  saveRoutineList(list);
+  renderRoutines();
+}
+
+function removeFromRoutine(routineId, id) {
+  const list = loadRoutineList();
+  const routine = findRoutine(list, routineId);
+  if (!routine) return;
+  routine.steps = routine.steps.filter(function (savedId) {
+    return savedId !== id;
+  });
+  saveRoutineList(list);
+  renderRoutines();
+}
+
+
+// ----- 루틴 화면 그리기 -----
+
+// 주간 표: 요일마다 아침·저녁 선택 상자
+function renderWeekTable(list, plan) {
+  const today = todayKey();
+  weekBody.innerHTML = "";
+
+  DAYS.forEach(function (day) {
+    const tr = document.createElement("tr");
+    if (day.key === today) tr.className = "is-today";
+
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.textContent = day.label;
+    if (day.key === today) {
+      const mark = document.createElement("span");
+      mark.className = "today-mark";
+      mark.textContent = "오늘";
+      th.appendChild(mark);
+    }
+    tr.appendChild(th);
+
+    TIMES.forEach(function (time) {
+      const td = document.createElement("td");
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", day.label + "요일 " + TIME_LABELS[time] + " 루틴");
+
+      const none = document.createElement("option");
+      none.value = "";
+      none.textContent = "선택 안 함";
+      select.appendChild(none);
+
+      list.filter(function (r) {
+        return r.time === time;
+      }).forEach(function (routine) {
+        const option = document.createElement("option");
+        option.value = routine.id;
+        option.textContent = routine.name;
+        select.appendChild(option);
+      });
+
+      // 지워진 루틴을 가리키고 있으면 "선택 안 함"으로 보임
+      const savedId = plan[day.key][time];
+      select.value = findRoutine(list, savedId) ? savedId : "";
+
+      // 고르면 바로 저장
+      select.addEventListener("change", function () {
+        const newPlan = loadWeekPlan();
+        newPlan[day.key][time] = select.value;
+        saveWeekPlan(newPlan);
+        renderRoutines(); // 루틴 카드의 요일 표시도 바뀜
+      });
+
+      td.appendChild(select);
+      tr.appendChild(td);
+    });
+
+    weekBody.appendChild(tr);
+  });
+}
+
+// 루틴 카드 하나 (누르면 상세 창)
+function makeRoutineItem(routine, plan) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "product-item routine-card";
+
+  const name = document.createElement("span");
+  name.className = "product-name";
+  name.textContent = routine.name;
+
+  const days = daysOfRoutine(routine, plan);
+  const info = document.createElement("span");
+  info.className = "product-info";
+  info.textContent =
+    "제품 " + routineProducts(routine).length + "개 · " +
+    (days.length ? days.join("·") : "요일 지정 안 됨");
+
+  button.appendChild(name);
+  button.appendChild(info);
+  button.addEventListener("click", function () {
+    openDetail(routine.id);
+  });
+
+  li.appendChild(button);
+  return li;
+}
+
+// 아침 루틴 목록, 저녁 루틴 목록
+function renderRoutineList(list, plan) {
+  TIMES.forEach(function (time) {
+    const ul = document.getElementById("routines-" + time);
+    const routines = list.filter(function (r) {
+      return r.time === time;
+    });
+    ul.innerHTML = "";
+
+    if (routines.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "아직 " + TIME_LABELS[time] + " 루틴이 없어요. 아래 '+ 새 루틴'으로 만들어 보세요.";
+      ul.appendChild(li);
+    } else {
+      routines.forEach(function (routine) {
+        ul.appendChild(makeRoutineItem(routine, plan));
+      });
+    }
+
+    document.getElementById("count-" + time).textContent = routines.length;
+  });
+}
+
+// 상세 창이 열려 있으면 그 안의 단계 목록을 다시 그림
+function renderDetail(list) {
+  if (!detailRoutineId) return;
+  const routine = findRoutine(list, detailRoutineId);
+  if (!routine) {
+    routineDetailDialog.close();
+    return;
+  }
+
+  routineDetailTitle.textContent = routine.name + " (" + TIME_LABELS[routine.time] + ")";
+
+  const products = routineProducts(routine);
+  detailSteps.innerHTML = "";
+  if (products.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "아직 고른 제품이 없어요.";
+    detailSteps.appendChild(li);
+  } else {
+    products.forEach(function (product, index) {
+      detailSteps.appendChild(makeStepItem(products, index, routine));
+    });
+  }
+}
+
+function renderRoutines() {
+  const list = loadRoutineList().sort(function (a, b) {
+    return a.createdAt - b.createdAt; // 먼저 만든 루틴이 위로
+  });
+  const plan = loadWeekPlan();
+
+  renderWeekTable(list, plan);
+  renderRoutineList(list, plan);
+  renderDetail(list);
+  renderToday(); // 루틴이 바뀌면 "오늘" 화면도 다시 그림
+}
+
+
+// ----- 루틴 상세 창 -----
+
+function openDetail(routineId) {
+  detailRoutineId = routineId;
+  renderDetail(loadRoutineList());
+  routineDetailDialog.showModal();
+}
+
+// 닫기 버튼이든 Esc 키든, 창이 닫히면 "열린 루틴 없음"으로
+routineDetailDialog.addEventListener("close", function () {
+  detailRoutineId = null;
+});
+
+document.getElementById("detail-close-button").addEventListener("click", function () {
+  routineDetailDialog.close();
+});
+
+document.getElementById("detail-pick-button").addEventListener("click", function () {
+  openPicker(detailRoutineId);
+});
+
+document.getElementById("detail-rename-button").addEventListener("click", function () {
+  const routine = findRoutine(loadRoutineList(), detailRoutineId);
+  if (routine) openInfoForm(routine);
+});
+
+// 루틴 삭제: 목록에서 빼고, 주간 표에서 이 루틴이 있던 칸은 "선택 안 함"으로
+document.getElementById("detail-delete-button").addEventListener("click", function () {
+  const list = loadRoutineList();
+  const routine = findRoutine(list, detailRoutineId);
+  if (!routine) return;
+  if (!confirm("'" + routine.name + "' 루틴을 삭제할까요? 되돌릴 수 없어요.")) return;
+
+  saveRoutineList(list.filter(function (r) {
+    return r.id !== routine.id;
+  }));
+
+  const plan = loadWeekPlan();
+  DAYS.forEach(function (day) {
+    TIMES.forEach(function (time) {
+      if (plan[day.key][time] === routine.id) plan[day.key][time] = "";
+    });
+  });
+  saveWeekPlan(plan);
+
+  routineDetailDialog.close();
+  renderRoutines();
+});
+
+
+// ----- 루틴 이름·시간대 창 -----
+
+// routine이 없으면 "새 루틴", 있으면 "이름·시간대 바꾸기"
+function openInfoForm(routine) {
+  routineInfoForm.reset();
+  if (routine) {
+    infoEditingId = routine.id;
+    routineInfoTitle.textContent = "이름·시간대 바꾸기";
+    routineInfoForm.elements.name.value = routine.name;
+    routineInfoForm.elements.time.value = routine.time;
+  } else {
+    infoEditingId = null;
+    routineInfoTitle.textContent = "새 루틴";
+    routineInfoForm.elements.time.value = "morning";
+  }
+  routineInfoDialog.showModal();
+}
+
+routineInfoForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+
+  const f = routineInfoForm.elements;
+  const name = f.name.value.trim();
+  if (!name) {
+    // 띄어쓰기만 넣은 경우
+    f.name.value = "";
+    f.name.focus();
+    return;
+  }
+  const time = f.time.value;
+  const list = loadRoutineList();
+
+  if (infoEditingId) {
+    // 고치기
+    const routine = findRoutine(list, infoEditingId);
+    if (routine) {
+      const oldTime = routine.time;
+      routine.name = name;
+
+      if (time !== oldTime) {
+        routine.time = time;
+
+        // 새 시간대에 못 쓰는 제품(예: 저녁→아침이면 각질케어)은 루틴에서 뺌
+        const products = loadProducts();
+        routine.steps = routine.steps.filter(function (id) {
+          const product = products.find(function (p) {
+            return p.id === id;
+          });
+          return !product || !notAllowedReason(product, time);
+        });
+
+        // 주간 표의 예전 시간대 칸에서 이 루틴을 비움
+        const plan = loadWeekPlan();
+        DAYS.forEach(function (day) {
+          if (plan[day.key][oldTime] === routine.id) plan[day.key][oldTime] = "";
+        });
+        saveWeekPlan(plan);
+      }
+    }
+    saveRoutineList(list);
+    routineInfoDialog.close();
+    renderRoutines();
+  } else {
+    // 새로 만들기: 저장하고 바로 상세 창을 열어 제품을 고를 수 있게
+    const routine = {
+      id: makeId(),
+      name: name,
+      time: time,
+      steps: [],
+      createdAt: Date.now(),
+    };
+    list.push(routine);
+    saveRoutineList(list);
+    routineInfoDialog.close();
+    renderRoutines();
+    openDetail(routine.id);
+  }
+});
+
+routineInfoCancel.addEventListener("click", function () {
+  routineInfoDialog.close();
+});
+
+addRoutineButton.addEventListener("click", function () {
+  openInfoForm(null);
+});
+
+
+// ----- 제품 고르기 창 -----
+
+function openPicker(routineId) {
+  const routine = findRoutine(loadRoutineList(), routineId);
+  if (!routine) return;
+  pickingRoutineId = routineId;
+  const time = routine.time;
+  routineDialogTitle.textContent = routine.name + " 제품 고르기";
+
+  const products = sortByCategory(currentProducts());
+  pickList.innerHTML = "";
+
+  if (products.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "지금 쓰는 중인 제품이 없어요. '내 화장품'에서 먼저 추가해 주세요.";
+    pickList.appendChild(li);
+  }
+
+  products.forEach(function (product) {
+    const reason = notAllowedReason(product, time);
+
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    label.className = "pick-item";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.value = product.id;
+    checkbox.checked = !reason && routine.steps.includes(product.id);
+    checkbox.disabled = Boolean(reason);
+    if (reason) label.classList.add("is-disabled");
+
+    const text = document.createElement("span");
+    text.className = "step-text";
+    const name = document.createElement("span");
+    name.className = "product-name";
+    name.textContent = product.name;
+    const info = document.createElement("span");
+    info.className = "product-info";
+    // 못 넣는 제품은 이유를, 넣을 수 있는 제품은 브랜드·종류를 보여 줌
+    info.textContent = reason || [product.brand, product.category].filter(Boolean).join(" · ");
+    text.appendChild(name);
+    if (info.textContent) text.appendChild(info);
+
+    label.appendChild(checkbox);
+    label.appendChild(text);
+    li.appendChild(label);
+    pickList.appendChild(li);
+  });
+
+  routineDialog.showModal();
+}
+
+// 저장 버튼: 체크한 제품들로 루틴을 바꿈
+routineForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+
+  const checked = pickList.querySelectorAll("input[type=checkbox]:checked");
+  const checkedIds = Array.from(checked).map(function (checkbox) {
+    return checkbox.value;
+  });
+  const list = loadRoutineList();
+  const routine = findRoutine(list, pickingRoutineId);
+  if (!routine) {
+    routineDialog.close();
+    return;
+  }
+
+  // 이미 있던 제품은 화살표로 정해 둔 순서를 그대로 지키고,
+  // 새로 고른 제품만 뒤에 붙임 (종류 순서 정렬은 그릴 때 따로 함)
+  const kept = routine.steps.filter(function (id) {
+    return checkedIds.includes(id);
+  });
+  const added = checkedIds.filter(function (id) {
+    return !kept.includes(id);
+  });
+  routine.steps = kept.concat(added);
+
+  saveRoutineList(list);
+  renderRoutines();
+  routineDialog.close();
+});
+
+routineCancelButton.addEventListener("click", function () {
+  routineDialog.close();
+});
+
+
+// =====================================================
+// ===== 오늘 =====
+// =====================================================
+// 오늘 날짜·요일과, 주간 표에서 오늘 요일에 고른 아침·저녁 루틴을 보여 준다.
+// 단계마다 체크할 수 있고, 체크 기록은 날짜별로 저장한다 (다음 날엔 새로 시작).
+// 다른 요일 버튼을 누르면 그 요일 루틴을 미리 볼 수 있다 (미리 보기에선 체크 안 됨).
+
+// 체크 기록 저장 이름표
+// 저장 모양: { "2026-12-19": { morning: { routineId, done: [제품 id, ...] }, evening: {...} }, ... }
+const CHECKS_KEY = "myVanity.checks";
+
+const todayDate = document.getElementById("today-date");
+const dayPicker = document.getElementById("day-picker");
+const previewNote = document.getElementById("preview-note");
+
+// 미리 보고 있는 요일 ("mon" ~ "sun"). 오늘을 보고 있으면 null
+let previewDayKey = null;
+
+
+// ----- 체크 기록 읽고 쓰기 -----
+
+function loadChecks() {
+  try {
+    const checks = JSON.parse(localStorage.getItem(CHECKS_KEY));
+    return checks && typeof checks === "object" && !Array.isArray(checks) ? checks : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function saveChecks(checks) {
+  localStorage.setItem(CHECKS_KEY, JSON.stringify(checks));
+}
+
+// 그 날짜·시간대에 체크한 제품 id 목록
+function doneIds(checks, date, time) {
+  const entry = checks[date] && checks[date][time];
+  return entry && Array.isArray(entry.done) ? entry.done : [];
+}
+
+// 체크하거나 풀기
+function setChecked(date, time, routineId, productId, checked) {
+  const checks = loadChecks();
+  if (!checks[date]) checks[date] = {};
+  const done = doneIds(checks, date, time).filter(function (id) {
+    return id !== productId;
+  });
+  if (checked) done.push(productId);
+  checks[date][time] = { routineId: routineId, done: done };
+  saveChecks(checks);
+}
+
+
+// ----- 오늘 화면 그리기 -----
+
+// 날짜 → "2026년 12월 19일 토요일"
+function formatKoreanDate(date) {
+  const dayNames = ["일", "월", "화", "수", "목", "금", "토"];
+  return date.getFullYear() + "년 " + (date.getMonth() + 1) + "월 " + date.getDate() + "일 " +
+    dayNames[date.getDay()] + "요일";
+}
+
+function dayLabel(key) {
+  return DAYS.find(function (day) {
+    return day.key === key;
+  }).label;
+}
+
+// 다른 요일 미리 보기 버튼 7개
+function renderDayPicker(today, shownKey) {
+  dayPicker.innerHTML = "";
+  DAYS.forEach(function (day) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "day-button";
+    button.textContent = day.label;
+    if (day.key === today) button.classList.add("is-today");
+    if (day.key === shownKey) button.classList.add("is-selected");
+    button.setAttribute("aria-pressed", day.key === shownKey ? "true" : "false");
+    button.setAttribute("aria-label", day.label + "요일" + (day.key === today ? " (오늘)" : ""));
+    button.addEventListener("click", function () {
+      previewDayKey = day.key === todayKey() ? null : day.key;
+      renderToday();
+    });
+    dayPicker.appendChild(button);
+  });
+}
+
+// 단계 한 줄. 미리 보기에서는 체크 상자 없이 순서만 보여 줌
+function makeTodayStep(product, index, time, routine, done, isPreview) {
+  const li = document.createElement("li");
+  const label = document.createElement(isPreview ? "div" : "label");
+  label.className = "pick-item today-step";
+  const isDone = done.includes(product.id);
+  if (isDone) label.classList.add("is-done");
+
+  if (!isPreview) {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = isDone;
+    checkbox.addEventListener("change", function () {
+      setChecked(todayString(), time, routine.id, product.id, checkbox.checked);
+      renderToday();
+    });
+    label.appendChild(checkbox);
+  }
+
+  const number = document.createElement("span");
+  number.className = "step-number";
+  number.textContent = index + 1;
+
+  const text = document.createElement("span");
+  text.className = "step-text";
+  const name = document.createElement("span");
+  name.className = "product-name";
+  name.textContent = product.name;
+  const info = document.createElement("span");
+  info.className = "product-info";
+  info.textContent = [product.brand, product.category].filter(Boolean).join(" · ");
+  text.appendChild(name);
+  if (info.textContent) text.appendChild(info);
+
+  label.appendChild(number);
+  label.appendChild(text);
+  li.appendChild(label);
+  return li;
+}
+
+function renderToday() {
+  const today = todayKey();
+  if (previewDayKey === today) previewDayKey = null;
+  const shownKey = previewDayKey || today;
+  const isPreview = Boolean(previewDayKey);
+  const date = todayString();
+
+  todayDate.textContent = formatKoreanDate(new Date());
+  renderDayPicker(today, shownKey);
+
+  previewNote.hidden = !isPreview;
+  if (isPreview) {
+    previewNote.textContent =
+      dayLabel(shownKey) + "요일 루틴 미리 보기예요. 체크는 오늘(" + dayLabel(today) +
+      ")만 할 수 있어요. '" + dayLabel(today) + "' 버튼을 누르면 오늘로 돌아가요.";
+  }
+
+  const list = loadRoutineList();
+  const plan = loadWeekPlan();
+  const checks = loadChecks();
+
+  TIMES.forEach(function (time) {
+    const nameLine = document.getElementById("today-name-" + time);
+    const steps = document.getElementById("today-steps-" + time);
+    const progress = document.getElementById("today-progress-" + time);
+    const routine = findRoutine(list, plan[shownKey][time]);
+
+    steps.innerHTML = "";
+    progress.textContent = "";
+    progress.classList.remove("is-complete");
+
+    if (!routine) {
+      nameLine.textContent = "";
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = (isPreview ? dayLabel(shownKey) + "요일 " : "오늘 ") + TIME_LABELS[time] +
+        " 루틴이 정해지지 않았어요. '루틴' 탭의 주간 표에서 골라 주세요.";
+      steps.appendChild(li);
+      return;
+    }
+
+    nameLine.textContent = routine.name;
+    const products = routineProducts(routine);
+
+    if (products.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "이 루틴에 아직 제품이 없어요. '루틴' 탭에서 골라 주세요.";
+      steps.appendChild(li);
+      return;
+    }
+
+    const done = isPreview ? [] : doneIds(checks, date, time);
+    products.forEach(function (product, index) {
+      steps.appendChild(makeTodayStep(product, index, time, routine, done, isPreview));
+    });
+
+    // 몇 개 했는지 (오늘만)
+    if (!isPreview) {
+      const doneCount = products.filter(function (p) {
+        return done.includes(p.id);
+      }).length;
+      if (doneCount === products.length) {
+        progress.textContent = "다 했어요!";
+        progress.classList.add("is-complete");
+      } else {
+        progress.textContent = doneCount + "/" + products.length;
+      }
+    }
+  });
+}
+
+// 앱을 켜 둔 채 자정이 지났다가 다시 보면 새 날짜로 다시 그림
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) renderToday();
+});
+
+
+// =====================================================
+// ===== 처음 열었을 때 =====
+// =====================================================
+// 맨 아래에 둬야 위에서 만든 것들을 모두 쓸 수 있음
+migrateOldRoutines(); // 예전 루틴(아침 1개·저녁 1개)이 있으면 새 모양으로 한 번만 옮김
+renderProducts(); // 안에서 renderRoutines()도 함께 부름

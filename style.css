@@ -1,0 +1,601 @@
+/* ===== 색 정하기 (여기만 바꾸면 앱 전체 색이 바뀜) ===== */
+:root {
+  --white: #ffffff;
+  --black: #000000;
+  --mint: #b8f5d0;       /* 강조색: 선택된 탭, 버튼 등에만 사용 */
+  --line: #e5e5e5;       /* 옅은 구분선 */
+  --app-width: 430px;    /* 넓은 화면에서 보여 줄 휴대폰 폭 */
+  --tabbar-height: 64px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--white);
+  color: var(--black);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* ===== 앱 전체 틀: 넓은 화면에서는 가운데에 휴대폰 폭으로 ===== */
+.app {
+  max-width: var(--app-width);
+  min-height: 100vh;
+  margin: 0 auto;
+  background: var(--white);
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+
+/* ===== 화면 영역 ===== */
+.screens {
+  /* 아래 탭에 내용이 가려지지 않도록 탭 높이만큼 아래 여백 */
+  padding: 24px 20px calc(var(--tabbar-height) + 24px + env(safe-area-inset-bottom));
+}
+
+.screen h1 {
+  margin: 0 0 16px;
+  font-size: 24px;
+}
+
+.placeholder {
+  margin: 0;
+}
+
+/* hidden 이 붙은 화면은 숨김 */
+.screen[hidden] {
+  display: none;
+}
+
+/* ===== 아래쪽 고정 탭 ===== */
+.tabbar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-width: var(--app-width);
+  margin: 0 auto;
+  display: flex;
+  background: var(--white);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  /* 아이폰 아래쪽 홈 막대 부분 여백 */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tab {
+  flex: 1;
+  min-height: var(--tabbar-height); /* 44px 이상: 손가락으로 누르기 쉽게 */
+  padding: 4px 2px;
+  border: none;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  word-break: keep-all; /* "관리 기록"이 이상하게 끊기지 않게 */
+}
+
+/* 지금 보고 있는 탭: 민트 바탕 + 검정 글씨 */
+.tab.is-active {
+  background: var(--mint);
+  color: var(--black);
+  font-weight: 700;
+}
+
+/* 키보드로 이동할 때 어디에 있는지 보이게 */
+.tab:focus-visible {
+  outline: 2px solid var(--black);
+  outline-offset: -4px;
+}
+
+/* ===================================================== */
+/* ===== 내 화장품 화면 ===== */
+/* ===================================================== */
+
+/* 제목과 + 버튼을 한 줄에 (제목 왼쪽, 버튼 오른쪽) */
+.screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.screen-header h1 {
+  margin: 0;
+}
+
+/* + 버튼: 민트 동그라미 */
+.add-button {
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--black);
+  font: inherit;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* "지금 쓰는 중", "예전에 쓴 것" 소제목 */
+.list-title {
+  margin: 24px 0 8px;
+  font-size: 18px;
+}
+
+.list-title span {
+  font-weight: 400;
+  margin-left: 4px;
+}
+
+/* 목록: 앞에 붙는 점(•) 없애기 */
+.product-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.product-list li + li {
+  margin-top: 8px;
+}
+
+/* 제품 한 줄: 카드 + (지금 쓰는 것이면) "다 썼어요" 버튼 */
+.product-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+/* 제품 한 개: 누를 수 있는 카드 */
+.product-item {
+  display: block;
+  flex: 1;
+  min-width: 0; /* 제품명이 길어도 버튼이 밀려나지 않게 */
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.product-name {
+  display: block;
+  font-weight: 700;
+}
+
+.product-info {
+  display: block;
+  font-size: 14px;
+}
+
+/* 며칠째 쓰는 중인지 표시 */
+.product-days {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* "다 썼어요" 버튼 */
+.finish-button {
+  flex: none;
+  width: 72px;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--black);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  word-break: keep-all;
+  cursor: pointer;
+}
+
+/* 목록이 비었을 때 안내 문구 */
+.empty {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 14px;
+}
+
+/* 저장 위치 안내 */
+.storage-note {
+  margin: 32px 0 0;
+  font-size: 13px;
+}
+
+/* ===== 제품 추가·수정 창 ===== */
+.sheet {
+  width: calc(100% - 24px);
+  max-width: var(--app-width);
+  max-height: calc(100vh - 48px);
+  padding: 20px;
+  border: none;
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--black);
+  overflow-y: auto; /* 칸이 많아 화면을 넘으면 창 안에서 스크롤 */
+}
+
+/* 창 뒤쪽 화면을 어둡게 */
+.sheet::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.sheet h2 {
+  margin: 0 0 16px;
+  font-size: 20px;
+}
+
+/* 입력 칸 한 개 (이름 + 입력 상자) */
+.field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.field span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--black);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 16px; /* 16px보다 작으면 아이폰이 화면을 확대해 버림 */
+}
+
+/* 저장 / 취소 버튼 줄 */
+.sheet-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.sheet-buttons button {
+  flex: 1;
+}
+
+.button-primary,
+.button-plain {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--black);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 민트 버튼: 가장 중요한 동작 (저장) */
+.button-primary {
+  border: none;
+  background: var(--mint);
+}
+
+/* 흰 버튼: 그 밖의 동작 (취소, 삭제) */
+.button-plain {
+  border: 1px solid var(--black);
+  background: var(--white);
+}
+
+.button-delete {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.button-delete[hidden] {
+  display: none;
+}
+
+/* ===================================================== */
+/* ===== 루틴 화면 ===== */
+/* ===================================================== */
+
+/* 화면 제목 아래 짧은 설명 */
+.screen-help {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+/* ----- 주간 표 (월~일 × 아침/저녁) ----- */
+.week-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed; /* 루틴 이름이 길어도 표가 화면 밖으로 넘치지 않게 */
+}
+
+.week-table th,
+.week-table td {
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.week-table thead th {
+  font-size: 14px;
+}
+
+/* 요일 칸은 좁게, 아침·저녁 칸은 반반 */
+.week-table th:first-child {
+  width: 44px;
+  text-align: center;
+}
+
+.week-table select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1px solid var(--black);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 16px; /* 16px보다 작으면 아이폰이 화면을 확대해 버림 */
+}
+
+/* 오늘 요일 줄: 민트 바탕 */
+.week-table tr.is-today th,
+.week-table tr.is-today td {
+  background: var(--mint);
+}
+
+/* 루틴 카드: 가로를 꽉 채움 */
+.routine-card {
+  width: 100%;
+}
+
+.today-mark {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* 단계 목록: 번호는 직접 그리므로 기본 번호 없앰 */
+.routine-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.routine-steps li + li {
+  margin-top: 8px;
+}
+
+/* 단계 한 줄: 번호 · 제품 · 빼기 버튼 */
+.routine-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.step-number {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--black);
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+}
+
+.step-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.remove-button {
+  flex: none;
+  width: 56px;
+  min-height: 44px;
+  border: 1px solid var(--black);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* 위·아래 화살표 버튼 (같은 종류끼리 순서 바꾸기) */
+.move-button {
+  flex: none;
+  width: 40px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--black);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 더 옮길 수 없는 쪽 화살표: 흐리게 */
+.move-button:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+/* 가로 꽉 찬 버튼 */
+.button-wide {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* ===== 제품 고르기 창 ===== */
+.pick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pick-list li + li {
+  margin-top: 8px;
+}
+
+/* 체크 상자 + 제품 이름 (줄 전체를 누를 수 있음) */
+.pick-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.pick-item input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--mint);
+}
+
+/* 이 시간대에 넣을 수 없는 제품: 흐리게 */
+.pick-item.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ===================================================== */
+/* ===== 오늘 화면 ===== */
+/* ===================================================== */
+
+/* "2026년 12월 19일 토요일" */
+.today-date {
+  margin: -8px 0 16px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.day-picker-label {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+/* 요일 버튼 7개를 한 줄에 */
+.day-picker {
+  display: flex;
+  gap: 4px;
+}
+
+.day-button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px; /* 손가락으로 누르기 쉽게 */
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* 오늘 요일 버튼: 검정 테두리 + 굵게 */
+.day-button.is-today {
+  border-color: var(--black);
+  font-weight: 700;
+}
+
+/* 지금 보고 있는 요일: 민트 바탕 */
+.day-button.is-selected {
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 700;
+}
+
+/* 미리 보기 안내 */
+.preview-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--black);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.preview-note[hidden] {
+  display: none;
+}
+
+/* 아침·저녁 제목 옆 "2/5" 또는 "다 했어요!" */
+.list-title .today-progress {
+  font-size: 15px;
+}
+
+.list-title .today-progress.is-complete {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--mint);
+  font-weight: 700;
+}
+
+/* 루틴 이름 (예: 기본 저녁) */
+.today-routine-name {
+  margin: -4px 0 8px;
+  font-size: 14px;
+}
+
+.today-routine-name:empty {
+  display: none;
+}
+
+/* 체크한 단계: 줄 긋기 */
+.today-step.is-done .product-name {
+  text-decoration: line-through;
+}
+
+/* 미리 보기 단계는 누를 수 없음 */
+div.today-step {
+  cursor: default;
+}
+
+/* 키보드로 이동할 때 어디에 있는지 보이게 */
+.day-button:focus-visible,
+.week-table select:focus-visible,
+.remove-button:focus-visible,
+.move-button:focus-visible,
+.add-button:focus-visible,
+.product-item:focus-visible,
+.finish-button:focus-visible,
+.button-primary:focus-visible,
+.button-plain:focus-visible {
+  outline: 2px solid var(--black);
+  outline-offset: 2px;
+}

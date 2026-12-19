@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <!-- 휴대폰에서 화면 폭에 맞게 보이도록 하는 설정 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>내 화장대</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+
+    <!-- 화면 영역: 아래 다섯 화면 중 하나만 보인다 -->
+    <main class="screens">
+      <section class="screen" id="screen-today">
+        <h1>오늘</h1>
+        <p class="today-date" id="today-date"></p>
+
+        <!-- 다른 요일 미리 보기 버튼 (내용은 app.js가 채움) -->
+        <p class="day-picker-label">다른 요일 미리 보기</p>
+        <div class="day-picker" id="day-picker" role="group" aria-label="다른 요일 미리 보기"></div>
+        <p class="preview-note" id="preview-note" hidden></p>
+
+        <h2 class="list-title">아침 <span class="today-progress" id="today-progress-morning"></span></h2>
+        <p class="today-routine-name" id="today-name-morning"></p>
+        <ol class="routine-steps" id="today-steps-morning"></ol>
+
+        <h2 class="list-title">저녁 <span class="today-progress" id="today-progress-evening"></span></h2>
+        <p class="today-routine-name" id="today-name-evening"></p>
+        <ol class="routine-steps" id="today-steps-evening"></ol>
+
+        <p class="storage-note">
+          체크 기록은 날짜별로 이 브라우저 안에 저장되고, 다음 날엔 새로 시작해요.
+          브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있어요.
+        </p>
+      </section>
+
+      <section class="screen" id="screen-products" hidden>
+        <div class="screen-header">
+          <h1>내 화장품</h1>
+          <button class="add-button" id="add-product-button" aria-label="제품 추가">+</button>
+        </div>
+
+        <h2 class="list-title">지금 쓰는 중 <span id="count-current">0</span></h2>
+        <ul class="product-list" id="list-current"></ul>
+
+        <h2 class="list-title">예전에 쓴 것 <span id="count-past">0</span></h2>
+        <ul class="product-list" id="list-past"></ul>
+
+        <p class="storage-note">
+          화장품 기록은 이 브라우저 안에만 저장돼요.
+          브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있어요.
+        </p>
+      </section>
+
+      <section class="screen" id="screen-routine" hidden>
+        <h1>루틴</h1>
+
+        <!-- 주간 표: 요일마다 아침 루틴 1개, 저녁 루틴 1개 고르기 (내용은 app.js가 채움) -->
+        <h2 class="list-title">이번 주 루틴</h2>
+        <p class="screen-help">요일마다 쓸 루틴을 골라 주세요. 오늘은 민트색으로 표시돼요.</p>
+        <table class="week-table">
+          <thead>
+            <tr>
+              <th scope="col">요일</th>
+              <th scope="col">아침</th>
+              <th scope="col">저녁</th>
+            </tr>
+          </thead>
+          <tbody id="week-body"></tbody>
+        </table>
+
+        <!-- 루틴 목록: 누르면 상세 창이 열림 -->
+        <h2 class="list-title">아침 루틴 <span id="count-morning">0</span></h2>
+        <ul class="product-list" id="routines-morning"></ul>
+
+        <h2 class="list-title">저녁 루틴 <span id="count-evening">0</span></h2>
+        <ul class="product-list" id="routines-evening"></ul>
+
+        <button type="button" class="button-primary button-wide" id="add-routine-button">+ 새 루틴</button>
+
+        <p class="storage-note">
+          루틴도 이 브라우저 안에만 저장돼요.
+          브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있어요.
+        </p>
+      </section>
+
+      <section class="screen" id="screen-records" hidden>
+        <h1>관리 기록</h1>
+        <p class="placeholder">준비 중</p>
+      </section>
+
+      <section class="screen" id="screen-search" hidden>
+        <h1>찾기</h1>
+        <p class="placeholder">준비 중</p>
+      </section>
+    </main>
+
+    <!-- 아래쪽에 고정된 탭 다섯 개 -->
+    <nav class="tabbar" aria-label="메뉴">
+      <button class="tab is-active" data-screen="screen-today" aria-current="page">오늘</button>
+      <button class="tab" data-screen="screen-products">내 화장품</button>
+      <button class="tab" data-screen="screen-routine">루틴</button>
+      <button class="tab" data-screen="screen-records">관리 기록</button>
+      <button class="tab" data-screen="screen-search">찾기</button>
+    </nav>
+
+  </div>
+
+  <!-- 제품 추가·수정 창 (평소엔 숨겨져 있다가 + 버튼이나 제품을 누르면 뜸) -->
+  <dialog class="sheet" id="product-dialog">
+    <form id="product-form" method="dialog">
+      <h2 id="product-dialog-title">제품 추가</h2>
+
+      <label class="field">
+        <span>제품명 *</span>
+        <input type="text" name="name" required placeholder="예: 수분 크림">
+      </label>
+
+      <label class="field">
+        <span>브랜드</span>
+        <input type="text" name="brand" placeholder="예: ○○">
+      </label>
+
+      <label class="field">
+        <span>종류</span>
+        <!-- 고를 수 있는 종류는 order.js 목록으로 app.js가 채움 -->
+        <select name="category"></select>
+      </label>
+
+      <label class="field">
+        <span>용량 (ml)</span>
+        <input type="number" name="volume" min="0" step="any" inputmode="decimal" placeholder="예: 50">
+      </label>
+
+      <label class="field">
+        <span>산 곳</span>
+        <input type="text" name="store" placeholder="예: 올리브영">
+      </label>
+
+      <label class="field">
+        <span>가격 (원)</span>
+        <input type="number" name="price" min="0" step="1" inputmode="numeric" placeholder="예: 25000">
+      </label>
+
+      <label class="field">
+        <span>사용 시작일</span>
+        <input type="date" name="startDate">
+      </label>
+
+      <label class="field">
+        <span>사용 종료일</span>
+        <input type="date" name="endDate">
+      </label>
+
+      <label class="field">
+        <span>상태</span>
+        <select name="status">
+          <option value="using">사용 중 (지금 쓰는 중)</option>
+          <option value="finished">다 씀 (예전에 쓴 것)</option>
+          <option value="stopped">중단 (예전에 쓴 것)</option>
+        </select>
+      </label>
+
+      <div class="sheet-buttons">
+        <button type="submit" class="button-primary">저장</button>
+        <button type="button" class="button-plain" id="cancel-button">취소</button>
+      </div>
+      <button type="button" class="button-plain button-delete" id="delete-button" hidden>이 제품 삭제</button>
+    </form>
+  </dialog>
+
+  <!-- 루틴 이름·시간대 창 (새 루틴 만들기, 이름 바꾸기에 같이 씀) -->
+  <dialog class="sheet" id="routine-info-dialog">
+    <form id="routine-info-form">
+      <h2 id="routine-info-title">새 루틴</h2>
+
+      <label class="field">
+        <span>루틴 이름 *</span>
+        <input type="text" name="name" required placeholder="예: 각질 케어 저녁">
+      </label>
+
+      <label class="field">
+        <span>시간대</span>
+        <select name="time">
+          <option value="morning">아침</option>
+          <option value="evening">저녁</option>
+        </select>
+      </label>
+
+      <div class="sheet-buttons">
+        <button type="submit" class="button-primary">저장</button>
+        <button type="button" class="button-plain" id="routine-info-cancel">취소</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 루틴 상세 창: 단계 보기·순서 바꾸기·제품 고르기 -->
+  <dialog class="sheet" id="routine-detail-dialog">
+    <h2 id="routine-detail-title">루틴</h2>
+    <p class="screen-help">지금 쓰는 중인 화장품을 고르면 바르는 순서대로 자동 정렬돼요.</p>
+    <ol class="routine-steps" id="detail-steps"></ol>
+    <button type="button" class="button-primary button-wide" id="detail-pick-button">제품 고르기</button>
+    <button type="button" class="button-plain button-wide" id="detail-rename-button">이름·시간대 바꾸기</button>
+    <button type="button" class="button-plain button-wide" id="detail-close-button">닫기</button>
+    <button type="button" class="button-plain button-delete" id="detail-delete-button">이 루틴 삭제</button>
+  </dialog>
+
+  <!-- 루틴에 넣을 제품 고르는 창 -->
+  <dialog class="sheet" id="routine-dialog">
+    <form id="routine-form">
+      <h2 id="routine-dialog-title">아침 제품 고르기</h2>
+      <p class="screen-help">순서는 저장하면 자동으로 정렬돼요.</p>
+      <ul class="pick-list" id="pick-list"></ul>
+      <div class="sheet-buttons">
+        <button type="submit" class="button-primary">저장</button>
+        <button type="button" class="button-plain" id="routine-cancel-button">취소</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- order.js(정렬 순서 표)를 먼저 읽어야 app.js가 쓸 수 있음 -->
+  <script src="order.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
