@@ -1257,6 +1257,7 @@ function renderToday() {
   const date = todayString();
 
   todayDate.textContent = formatKoreanDate(new Date());
+  renderReminders(); // 피부과 방문 알림 카드 (관리 기록 부분에 있음)
   renderDayPicker(today, shownKey);
 
   previewNote.hidden = !isPreview;
@@ -1328,8 +1329,750 @@ document.addEventListener("visibilitychange", function () {
 
 
 // =====================================================
+// ===== 관리 기록 · 피부과 =====
+// =====================================================
+// 시술 패키지(예: 레이저 토닝 10회)를 등록하고, 방문할 때마다 날짜·메모를 추가한다.
+// 받은 횟수/남은 횟수, 1회당 가격, 다음 방문 권장일을 보여 주고,
+// 횟수를 다 채우면 "완료"로 옮긴다.
+
+// 시술 패키지 저장 이름표
+// 저장 모양: [{ id, name, clinic, totalCount: 10, price: 500000 또는 null,
+//   cycleValue: 4 또는 null, cycleUnit: "week" 또는 "month", paidDate: "2026-12-01" 또는 "",
+//   priorCount: 이 앱 쓰기 전에 받은 횟수(0~), priorLastDate: 그 마지막 날 또는 "",
+//   visits: [{ id, date: "2026-12-05", memo }], createdAt }, ...]
+const PACKAGES_KEY = "myVanity.clinicPackages";
+
+// 권장 주기 단위 → 화면 글자
+const CYCLE_UNIT_LABELS = {
+  week: "주",
+  month: "개월",
+};
+
+const addPackageButton = document.getElementById("add-package-button");
+const packagesActive = document.getElementById("packages-active");
+const packagesDone = document.getElementById("packages-done");
+
+const packageDialog = document.getElementById("package-dialog");
+const packageForm = document.getElementById("package-form");
+const packageDialogTitle = document.getElementById("package-dialog-title");
+
+const packageDetailDialog = document.getElementById("package-detail-dialog");
+const packageDetailTitle = document.getElementById("package-detail-title");
+const packageDetailSummary = document.getElementById("package-detail-summary");
+const visitList = document.getElementById("visit-list");
+const visitFullNote = document.getElementById("visit-full-note");
+const addVisitButton = document.getElementById("add-visit-button");
+
+const visitDialog = document.getElementById("visit-dialog");
+const visitForm = document.getElementById("visit-form");
+const visitDialogTitle = document.getElementById("visit-dialog-title");
+const visitDeleteButton = document.getElementById("visit-delete-button");
+
+// 지금 상세 창에 열려 있는 패키지 id (닫혀 있으면 null)
+let detailPackageId = null;
+// 수정 중인 패키지 id (새로 추가할 때는 null)
+let packageEditingId = null;
+// 수정 중인 방문 기록 id (새로 추가할 때는 null)
+let visitEditingId = null;
+
+
+// ----- 저장소에서 읽고 쓰기 -----
+
+function loadPackages() {
+  try {
+    const list = JSON.parse(localStorage.getItem(PACKAGES_KEY)) || [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (p) {
+      return p && p.id;
+    }).map(function (p) {
+      p.visits = Array.isArray(p.visits) ? p.visits : [];
+      p.totalCount = Math.max(1, Number(p.totalCount) || 1);
+      p.priorCount = Math.max(0, Math.round(Number(p.priorCount) || 0));
+      p.priorLastDate = p.priorLastDate || "";
+
+      // 예전 저장 모양("몇 주마다"만 있던 때)을 새 모양으로
+      if (p.cycleValue === undefined && p.cycleWeeks) {
+        p.cycleValue = p.cycleWeeks;
+        p.cycleUnit = "week";
+      }
+      delete p.cycleWeeks;
+      p.cycleUnit = p.cycleUnit === "month" ? "month" : "week";
+      p.cycleValue = Number(p.cycleValue) > 0 ? Math.round(Number(p.cycleValue)) : null;
+      return p;
+    });
+  } catch (error) {
+    return [];
+  }
+}
+
+function savePackages(list) {
+  localStorage.setItem(PACKAGES_KEY, JSON.stringify(list));
+}
+
+function findPackage(list, id) {
+  return list.find(function (p) {
+    return p.id === id;
+  });
+}
+
+
+// ----- 계산 -----
+
+// 날짜 → "2026-12-19"
+function toDateString(date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() + "-" + month + "-" + day;
+}
+
+// "2026-12-19"에서 며칠 뒤 날짜
+function addDays(text, days) {
+  const date = parseDate(text);
+  date.setDate(date.getDate() + days);
+  return toDateString(date);
+}
+
+// 방문 기록을 날짜 순서대로 (오래된 것이 먼저)
+function sortedVisits(pkg) {
+  return pkg.visits.slice().sort(function (a, b) {
+    if (a.date < b.date) return -1;
+    if (a.date > b.date) return 1;
+    return 0;
+  });
+}
+
+// "2026-01-31"에서 몇 개월 뒤 날짜
+// 그 달에 같은 날이 없으면(예: 1월 31일 + 1개월) 그 달 마지막 날(2월 28일)로
+function addMonths(text, months) {
+  const parts = text.split("-").map(Number);
+  const target = new Date(parts[0], parts[1] - 1 + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(parts[2], lastDay));
+  return toDateString(target);
+}
+
+// 날짜에 권장 주기를 더한 날짜
+function addCycle(text, pkg) {
+  if (pkg.cycleUnit === "month") return addMonths(text, pkg.cycleValue);
+  return addDays(text, pkg.cycleValue * 7);
+}
+
+// "4주마다", "1개월마다" (주기가 없으면 빈 글자)
+function cycleText(pkg) {
+  if (!pkg.cycleValue) return "";
+  return pkg.cycleValue + CYCLE_UNIT_LABELS[pkg.cycleUnit] + "마다";
+}
+
+// 받은 횟수 = 이미 받은 횟수 + 앱에 남긴 방문 기록 수
+function doneCount(pkg) {
+  return pkg.priorCount + pkg.visits.length;
+}
+
+// 가장 최근에 받은 날 (이미 받은 시술의 마지막 날과 방문 기록 중 더 늦은 날)
+function lastVisitDate(pkg) {
+  let last = pkg.priorCount > 0 ? pkg.priorLastDate : "";
+  pkg.visits.forEach(function (visit) {
+    if (visit.date > last) last = visit.date;
+  });
+  return last;
+}
+
+// 횟수를 다 채웠는지
+function isComplete(pkg) {
+  return doneCount(pkg) >= pkg.totalCount;
+}
+
+// 1회당 가격 (결제 금액이 없으면 null)
+function perVisitPrice(pkg) {
+  if (typeof pkg.price !== "number") return null;
+  return Math.round(pkg.price / pkg.totalCount);
+}
+
+// 다음 권장일 = 가장 최근에 받은 날 + 권장 주기 (계산할 수 없으면 빈 글자)
+function nextVisitDate(pkg) {
+  if (!pkg.cycleValue) return "";
+  const lastDate = lastVisitDate(pkg);
+  return lastDate ? addCycle(lastDate, pkg) : "";
+}
+
+// 오늘부터 그 날짜까지 며칠 남았는지 (오늘 = 0, 지났으면 음수)
+function daysUntil(dateText) {
+  return countDays(todayString(), dateText) - 1;
+}
+
+// 다음 방문 권장일 안내 글자
+// 완료된 패키지도 주기가 있으면 다음에 받을 날을 알려 줌 (예: 턱보톡스 1회 → 4개월 뒤 다시)
+// 완료됐는데 주기나 마지막 날이 없으면 빈 글자
+function nextVisitText(pkg) {
+  const complete = isComplete(pkg);
+  const label = complete ? "다음 시술 권장일: " : "다음 방문 권장일: ";
+
+  if (!pkg.cycleValue) return complete ? "" : label + "권장 주기를 넣으면 계산돼요";
+
+  const next = nextVisitDate(pkg);
+  if (!next) {
+    if (complete) return "";
+    if (pkg.priorCount > 0) return label + "마지막으로 받은 날을 넣으면 계산돼요";
+    return label + "첫 방문을 기록하면 계산돼요";
+  }
+
+  const diff = daysUntil(next);
+  let when;
+  if (diff > 0) when = diff + "일 남음";
+  else if (diff === 0) when = "오늘";
+  else when = -diff + "일 지남";
+
+  return label + next + " (" + when + ")";
+}
+
+
+// ----- 카드·상세에 같이 쓰는 부분 -----
+
+// 진행 막대: "받은 3회 · 남은 7회" + 민트 막대
+function makeProgress(pkg) {
+  const done = Math.min(doneCount(pkg), pkg.totalCount);
+  const left = pkg.totalCount - done;
+
+  const wrap = document.createElement("div");
+  wrap.className = "progress";
+
+  const text = document.createElement("div");
+  text.className = "progress-text";
+  const counts = document.createElement("span");
+  counts.textContent = "받은 " + done + "회 · 남은 " + left + "회";
+  const ratio = document.createElement("span");
+  ratio.textContent = done + "/" + pkg.totalCount;
+  text.appendChild(counts);
+  text.appendChild(ratio);
+
+  const bar = document.createElement("div");
+  bar.className = "progress-bar";
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", String(pkg.totalCount));
+  bar.setAttribute("aria-valuenow", String(done));
+  bar.setAttribute("aria-label", pkg.name + " 진행 " + done + "/" + pkg.totalCount + "회");
+  const fill = document.createElement("div");
+  fill.className = "progress-fill";
+  fill.style.width = (done / pkg.totalCount) * 100 + "%";
+  bar.appendChild(fill);
+
+  wrap.appendChild(text);
+  wrap.appendChild(bar);
+  return wrap;
+}
+
+// 진행 막대 + 가격 줄 + 다음 방문 권장일 줄을 parent 안에 붙임
+function appendPackageStatus(parent, pkg) {
+  parent.appendChild(makeProgress(pkg));
+
+  const moneyParts = [];
+  if (typeof pkg.price === "number") moneyParts.push("결제 " + formatPrice(pkg.price));
+  const per = perVisitPrice(pkg);
+  if (per !== null) moneyParts.push("1회당 " + formatPrice(per));
+  if (moneyParts.length) {
+    const money = document.createElement("span");
+    money.className = "product-info";
+    money.textContent = moneyParts.join(" · ");
+    parent.appendChild(money);
+  }
+
+  const nextText = nextVisitText(pkg);
+  if (nextText) {
+    const next = document.createElement("span");
+    next.className = "product-days";
+    next.textContent = nextText;
+    parent.appendChild(next);
+  }
+}
+
+// 시술 이름 (완료면 옆에 민트 "완료" 표시)
+function makePackageName(pkg) {
+  const name = document.createElement("span");
+  name.className = "product-name";
+  name.textContent = pkg.name;
+  if (isComplete(pkg)) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "완료";
+    name.appendChild(badge);
+  }
+  return name;
+}
+
+
+// ----- 목록 그리기 -----
+
+// 패키지 카드 하나 (누르면 상세 창)
+function makePackageItem(pkg) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "product-item package-card";
+
+  button.appendChild(makePackageName(pkg));
+
+  const infoParts = [];
+  if (pkg.clinic) infoParts.push(pkg.clinic);
+  if (pkg.paidDate) infoParts.push(pkg.paidDate + " 결제");
+  if (infoParts.length) {
+    const info = document.createElement("span");
+    info.className = "product-info";
+    info.textContent = infoParts.join(" · ");
+    button.appendChild(info);
+  }
+
+  appendPackageStatus(button, pkg);
+
+  button.addEventListener("click", function () {
+    openPackageDetail(pkg.id);
+  });
+
+  li.appendChild(button);
+  return li;
+}
+
+function fillPackageList(listElement, packages, emptyText) {
+  listElement.innerHTML = "";
+  if (packages.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = emptyText;
+    listElement.appendChild(li);
+    return;
+  }
+  packages.forEach(function (pkg) {
+    listElement.appendChild(makePackageItem(pkg));
+  });
+}
+
+function renderPackages() {
+  // 최근에 등록한 것이 위로
+  const list = loadPackages().sort(function (a, b) {
+    return b.createdAt - a.createdAt;
+  });
+  const active = list.filter(function (p) {
+    return !isComplete(p);
+  });
+  const done = list.filter(isComplete);
+
+  fillPackageList(packagesActive, active, "진행 중인 시술 패키지가 없어요. + 버튼으로 추가해 보세요.");
+  fillPackageList(packagesDone, done, "다 받은 패키지가 여기로 옮겨져요.");
+
+  document.getElementById("count-packages-active").textContent = active.length;
+  document.getElementById("count-packages-done").textContent = done.length;
+
+  renderPackageDetail(list);
+  renderReminders(); // "오늘" 화면의 알림 카드도 다시 그림
+}
+
+
+// ----- "오늘" 화면 알림 카드 -----
+// 다음 권장일이 7일 이내로 다가왔거나 이미 지난 패키지를 "오늘" 화면 위쪽에 보여 준다.
+
+const REMINDER_DAYS = 7; // 며칠 전부터 알려 줄지
+
+// 알림 카드 하나 (누르면 관리 기록 화면에서 그 패키지 상세 창을 엶)
+function makeReminderItem(item) {
+  const pkg = item.pkg;
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "reminder-card";
+
+  // 왼쪽: "레이저 제모 5회차" + 병원 · 권장일
+  const text = document.createElement("span");
+  text.className = "step-text";
+  const title = document.createElement("span");
+  title.className = "product-name";
+  title.textContent = isComplete(pkg)
+    ? pkg.name + " 다음 시술"
+    : pkg.name + " " + (doneCount(pkg) + 1) + "회차";
+  const info = document.createElement("span");
+  info.className = "product-info";
+  const infoParts = [];
+  if (pkg.clinic) infoParts.push(pkg.clinic);
+  infoParts.push("권장일 " + item.next);
+  if (item.diff < 0) infoParts.push(-item.diff + "일 지남");
+  info.textContent = infoParts.join(" · ");
+  text.appendChild(title);
+  text.appendChild(info);
+
+  // 오른쪽: "D-6" / "D-DAY" / "지났어요"
+  const dday = document.createElement("span");
+  dday.className = "dday";
+  if (item.diff > 0) {
+    dday.textContent = "D-" + item.diff;
+  } else if (item.diff === 0) {
+    dday.textContent = "D-DAY";
+  } else {
+    dday.textContent = "지났어요";
+    dday.classList.add("is-over");
+  }
+
+  button.appendChild(text);
+  button.appendChild(dday);
+  button.addEventListener("click", function () {
+    showScreen("screen-records");
+    openPackageDetail(pkg.id);
+  });
+
+  li.appendChild(button);
+  return li;
+}
+
+function renderReminders() {
+  const reminderList = document.getElementById("reminder-list");
+  reminderList.innerHTML = "";
+
+  const items = [];
+  loadPackages().forEach(function (pkg) {
+    const next = nextVisitDate(pkg);
+    if (!next) return;
+    const diff = daysUntil(next);
+    if (diff <= REMINDER_DAYS) items.push({ pkg: pkg, next: next, diff: diff });
+  });
+
+  // 급한 것(지난 것, 가까운 것)이 위로
+  items.sort(function (a, b) {
+    return a.diff - b.diff;
+  });
+  items.forEach(function (item) {
+    reminderList.appendChild(makeReminderItem(item));
+  });
+}
+
+
+// ----- 패키지 상세 창 -----
+
+// "이미 받은 시술" 한 줄 (누르면 패키지 정보 수정 창에서 횟수·날짜를 고칠 수 있음)
+function makePriorItem(pkg) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "product-item visit-item";
+
+  const text = document.createElement("span");
+  text.className = "step-text";
+  const title = document.createElement("span");
+  title.className = "product-name";
+  title.textContent = "이전에 받은 " + pkg.priorCount + "회" +
+    (pkg.priorCount > 1 ? " (1~" + pkg.priorCount + "회차)" : " (1회차)");
+  const date = document.createElement("span");
+  date.className = "product-info";
+  date.textContent = pkg.priorLastDate
+    ? "마지막으로 받은 날 " + pkg.priorLastDate
+    : "마지막으로 받은 날을 아직 안 넣었어요";
+  text.appendChild(title);
+  text.appendChild(date);
+
+  button.appendChild(text);
+  button.addEventListener("click", function () {
+    openPackageForm(pkg);
+  });
+
+  li.appendChild(button);
+  return li;
+}
+
+// 방문 기록 한 줄 (누르면 수정 창). round = 몇 회차인지
+function makeVisitItem(visit, round) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "product-item visit-item";
+
+  const number = document.createElement("span");
+  number.className = "step-number";
+  number.textContent = round;
+  number.setAttribute("aria-label", round + "회차");
+
+  const text = document.createElement("span");
+  text.className = "step-text";
+  const date = document.createElement("span");
+  date.className = "product-name";
+  date.textContent = visit.date;
+  const memo = document.createElement("span");
+  memo.className = "product-info visit-memo";
+  memo.textContent = visit.memo || "메모 없음";
+  text.appendChild(date);
+  text.appendChild(memo);
+
+  button.appendChild(number);
+  button.appendChild(text);
+  button.addEventListener("click", function () {
+    openVisitForm(visit);
+  });
+
+  li.appendChild(button);
+  return li;
+}
+
+// 상세 창이 열려 있으면 내용을 다시 그림
+function renderPackageDetail(list) {
+  if (!detailPackageId) return;
+  const pkg = findPackage(list, detailPackageId);
+  if (!pkg) {
+    packageDetailDialog.close();
+    return;
+  }
+
+  packageDetailTitle.innerHTML = "";
+  packageDetailTitle.appendChild(makePackageName(pkg));
+
+  // 병원 · 결제일 · 권장 주기
+  packageDetailSummary.innerHTML = "";
+  const infoParts = [];
+  if (pkg.clinic) infoParts.push(pkg.clinic);
+  if (pkg.paidDate) infoParts.push(pkg.paidDate + " 결제");
+  if (pkg.cycleValue) infoParts.push(cycleText(pkg));
+  if (infoParts.length) {
+    const info = document.createElement("span");
+    info.className = "product-info";
+    info.textContent = infoParts.join(" · ");
+    packageDetailSummary.appendChild(info);
+  }
+  appendPackageStatus(packageDetailSummary, pkg);
+
+  // 방문 기록: 이미 받은 시술(한 줄로 묶어서) → 앱에 남긴 방문 기록 (그다음 회차부터)
+  visitList.innerHTML = "";
+  if (pkg.priorCount > 0) visitList.appendChild(makePriorItem(pkg));
+  const visits = sortedVisits(pkg);
+  if (visits.length === 0 && pkg.priorCount === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "아직 방문 기록이 없어요. 시술을 받으면 '+ 방문 추가'를 눌러 주세요.";
+    visitList.appendChild(li);
+  }
+  visits.forEach(function (visit, index) {
+    visitList.appendChild(makeVisitItem(visit, pkg.priorCount + index + 1));
+  });
+
+  // 다 채웠으면 방문 추가 버튼을 숨기고 안내
+  const complete = isComplete(pkg);
+  addVisitButton.hidden = complete;
+  visitFullNote.hidden = !complete;
+}
+
+function openPackageDetail(id) {
+  detailPackageId = id;
+  renderPackageDetail(loadPackages());
+  packageDetailDialog.showModal();
+}
+
+packageDetailDialog.addEventListener("close", function () {
+  detailPackageId = null;
+});
+
+document.getElementById("package-detail-close").addEventListener("click", function () {
+  packageDetailDialog.close();
+});
+
+document.getElementById("edit-package-button").addEventListener("click", function () {
+  const pkg = findPackage(loadPackages(), detailPackageId);
+  if (pkg) openPackageForm(pkg);
+});
+
+document.getElementById("delete-package-button").addEventListener("click", function () {
+  const list = loadPackages();
+  const pkg = findPackage(list, detailPackageId);
+  if (!pkg) return;
+  if (!confirm("'" + pkg.name + "' 패키지와 방문 기록을 모두 삭제할까요? 되돌릴 수 없어요.")) return;
+  savePackages(list.filter(function (p) {
+    return p.id !== pkg.id;
+  }));
+  packageDetailDialog.close();
+  renderPackages();
+});
+
+addVisitButton.addEventListener("click", function () {
+  openVisitForm(null);
+});
+
+
+// ----- 패키지 추가·수정 창 -----
+
+// pkg가 없으면 "추가", 있으면 "수정"
+function openPackageForm(pkg) {
+  packageForm.reset();
+  const f = packageForm.elements;
+
+  if (pkg) {
+    packageEditingId = pkg.id;
+    packageDialogTitle.textContent = "패키지 정보 수정";
+    f.name.value = pkg.name;
+    f.clinic.value = pkg.clinic || "";
+    f.totalCount.value = pkg.totalCount;
+    f.price.value = typeof pkg.price === "number" ? pkg.price : "";
+    f.cycleValue.value = pkg.cycleValue || "";
+    f.cycleUnit.value = pkg.cycleUnit;
+    f.paidDate.value = pkg.paidDate || "";
+    f.priorCount.value = pkg.priorCount || "";
+    f.priorLastDate.value = pkg.priorLastDate || "";
+  } else {
+    packageEditingId = null;
+    packageDialogTitle.textContent = "시술 패키지 추가";
+    f.cycleUnit.value = "week";
+    f.paidDate.value = todayString();
+  }
+
+  f.priorCount.setCustomValidity("");
+  packageDialog.showModal();
+}
+
+// 칸을 고치면 "횟수가 너무 많아요" 경고를 지움 (저장할 때 다시 확인함)
+packageForm.addEventListener("input", function () {
+  packageForm.elements.priorCount.setCustomValidity("");
+});
+
+packageForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+
+  const f = packageForm.elements;
+  const name = f.name.value.trim();
+  if (!name) {
+    // 띄어쓰기만 넣은 경우
+    f.name.value = "";
+    f.name.focus();
+    return;
+  }
+
+  const priorCount = f.priorCount.value === "" ? 0 : Math.max(0, Math.round(Number(f.priorCount.value)));
+  const data = {
+    name: name,
+    clinic: f.clinic.value.trim(),
+    totalCount: Math.max(1, Math.round(Number(f.totalCount.value))),
+    price: f.price.value === "" ? null : Number(f.price.value),
+    cycleValue: f.cycleValue.value === "" ? null : Math.max(1, Math.round(Number(f.cycleValue.value))),
+    cycleUnit: f.cycleUnit.value,
+    paidDate: f.paidDate.value,
+    priorCount: priorCount,
+    priorLastDate: priorCount > 0 ? f.priorLastDate.value : "",
+  };
+
+  const list = loadPackages();
+
+  // 이미 받은 횟수 + 방문 기록 수가 총 횟수를 넘으면 저장하지 않고 알려 줌
+  const editing = packageEditingId ? findPackage(list, packageEditingId) : null;
+  const visitCount = editing ? editing.visits.length : 0;
+  if (priorCount + visitCount > data.totalCount) {
+    f.priorCount.setCustomValidity(
+      visitCount
+        ? "이미 받은 횟수(" + priorCount + "회)와 방문 기록(" + visitCount + "개)을 더하면 총 횟수(" +
+          data.totalCount + "회)보다 많아요."
+        : "이미 받은 횟수가 총 횟수(" + data.totalCount + "회)보다 많아요."
+    );
+    f.priorCount.reportValidity();
+    return;
+  }
+  if (packageEditingId) {
+    const index = list.findIndex(function (p) {
+      return p.id === packageEditingId;
+    });
+    if (index !== -1) list[index] = Object.assign({}, list[index], data);
+  } else {
+    data.id = makeId();
+    data.visits = [];
+    data.createdAt = Date.now();
+    list.push(data);
+  }
+
+  savePackages(list);
+  packageDialog.close();
+  renderPackages();
+});
+
+document.getElementById("package-cancel-button").addEventListener("click", function () {
+  packageDialog.close();
+});
+
+addPackageButton.addEventListener("click", function () {
+  openPackageForm(null);
+});
+
+
+// ----- 방문 추가·수정 창 -----
+
+// visit이 없으면 "추가", 있으면 "수정"
+function openVisitForm(visit) {
+  visitForm.reset();
+  const f = visitForm.elements;
+  if (visit) {
+    visitEditingId = visit.id;
+    visitDialogTitle.textContent = "방문 기록 수정";
+    f.date.value = visit.date;
+    f.memo.value = visit.memo || "";
+    visitDeleteButton.hidden = false;
+  } else {
+    visitEditingId = null;
+    visitDialogTitle.textContent = "방문 추가";
+    f.date.value = todayString();
+    visitDeleteButton.hidden = true;
+  }
+  visitDialog.showModal();
+}
+
+visitForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+
+  const f = visitForm.elements;
+  const list = loadPackages();
+  const pkg = findPackage(list, detailPackageId);
+  if (!pkg) {
+    visitDialog.close();
+    return;
+  }
+
+  const data = { date: f.date.value, memo: f.memo.value.trim() };
+
+  if (visitEditingId) {
+    const visit = pkg.visits.find(function (v) {
+      return v.id === visitEditingId;
+    });
+    if (visit) Object.assign(visit, data);
+  } else {
+    if (isComplete(pkg)) {
+      // 이미 다 채웠으면 더 넣지 않음
+      visitDialog.close();
+      return;
+    }
+    data.id = makeId();
+    pkg.visits.push(data);
+  }
+
+  savePackages(list);
+  visitDialog.close();
+  renderPackages(); // 다 채웠으면 여기서 "완료"로 옮겨짐
+});
+
+document.getElementById("visit-cancel-button").addEventListener("click", function () {
+  visitDialog.close();
+});
+
+visitDeleteButton.addEventListener("click", function () {
+  if (!confirm("이 방문 기록을 삭제할까요? 되돌릴 수 없어요.")) return;
+  const list = loadPackages();
+  const pkg = findPackage(list, detailPackageId);
+  if (pkg) {
+    pkg.visits = pkg.visits.filter(function (v) {
+      return v.id !== visitEditingId;
+    });
+    savePackages(list);
+  }
+  visitDialog.close();
+  renderPackages(); // 남은 횟수가 생기면 다시 "진행 중"으로
+});
+
+// 앱을 켜 둔 채 날짜가 바뀌면 "며칠 남음"을 다시 계산
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) renderPackages();
+});
+
+
+// =====================================================
 // ===== 처음 열었을 때 =====
 // =====================================================
 // 맨 아래에 둬야 위에서 만든 것들을 모두 쓸 수 있음
 migrateOldRoutines(); // 예전 루틴(아침 1개·저녁 1개)이 있으면 새 모양으로 한 번만 옮김
 renderProducts(); // 안에서 renderRoutines()도 함께 부름
+renderPackages();

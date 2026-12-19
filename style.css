@@ -586,7 +586,181 @@ div.today-step {
   cursor: default;
 }
 
+/* ===================================================== */
+/* ===== 관리 기록 화면 ===== */
+/* ===================================================== */
+
+/* 관리 종류 탭 (피부과 …) */
+.sub-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sub-tab {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--black);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+/* 지금 보고 있는 종류: 민트 바탕 */
+.sub-tab.is-active {
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 700;
+}
+
+/* 패키지 카드: 가로를 꽉 채움 */
+.package-card {
+  width: 100%;
+}
+
+/* 시술 이름 옆 "완료" 표시 */
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--mint);
+  font-size: 13px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+/* 진행 막대 */
+.progress {
+  margin: 8px 0 6px;
+}
+
+.progress-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.progress-bar {
+  height: 12px;
+  margin-top: 4px;
+  border: 1px solid var(--black);
+  border-radius: 999px;
+  background: var(--white);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--mint);
+}
+
+/* 상세 창 안 소제목 ("방문 기록") */
+.sheet-subtitle {
+  margin: 20px 0 8px;
+  font-size: 17px;
+}
+
+/* 방문 기록 한 줄: 회차 번호 + 날짜·메모 */
+.visit-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+/* 메모는 줄바꿈을 그대로 보여 줌 */
+.visit-memo {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 한 줄에 칸 두 개 (권장 주기: 숫자 + 단위) */
+.field-row {
+  display: flex;
+  gap: 8px;
+}
+
+.field-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-row select {
+  flex: none;
+  width: 130px;
+}
+
+/* 메모 입력 칸 */
+.field textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--black);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 16px; /* 16px보다 작으면 아이폰이 화면을 확대해 버림 */
+  resize: vertical;
+}
+
+/* ===== "오늘" 화면의 피부과 방문 알림 카드 ===== */
+.reminder-list {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+}
+
+/* 알림이 없으면 자리도 차지하지 않게 */
+.reminder-list:empty {
+  display: none;
+}
+
+.reminder-list li + li {
+  margin-top: 8px;
+}
+
+.reminder-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px 10px 14px;
+  border: 2px solid var(--black);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* "D-6", "D-DAY": 민트 */
+.dday {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--mint);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* "지났어요": 검정 바탕 + 흰 글씨로 더 눈에 띄게 */
+.dday.is-over {
+  background: var(--black);
+  color: var(--white);
+}
+
 /* 키보드로 이동할 때 어디에 있는지 보이게 */
+.reminder-card:focus-visible,
+.sub-tab:focus-visible,
 .day-button:focus-visible,
 .week-table select:focus-visible,
 .remove-button:focus-visible,
