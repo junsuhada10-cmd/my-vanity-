@@ -39,6 +39,17 @@
         <h1>오늘</h1>
         <p class="today-date" id="today-date"></p>
 
+        <!-- 지금 날씨와 추천 계절 루틴 (Open-Meteo에서 받아 옴, 내용은 app.js가 채움) -->
+        <div class="weather-card" id="weather-card">
+          <div class="weather-text">
+            <p class="weather-place" id="weather-place"></p>
+            <p class="weather-now" id="weather-now"></p>
+            <p class="weather-message" id="weather-message" aria-live="polite"></p>
+            <span class="weather-pick" id="weather-pick"></span>
+          </div>
+          <button type="button" class="weather-refresh" id="weather-refresh" aria-label="날씨 새로고침">↻</button>
+        </div>
+
         <!-- 피부과 방문 알림: 권장일이 7일 이내이거나 지난 시술 (내용은 app.js가 채움, 없으면 안 보임) -->
         <ul class="reminder-list" id="reminder-list" aria-label="피부과 방문 알림"></ul>
 
@@ -181,9 +192,46 @@
       <section class="screen" id="screen-settings" hidden>
         <h1>설정</h1>
 
+        <!-- 날씨와 계절 루틴: 도시, 추천 기준 숫자 (바꾸면 바로 저장) -->
+        <h2 class="list-title">날씨와 계절 루틴</h2>
+        <p class="screen-help">
+          "오늘" 화면에서 지금 날씨를 보고 맞는 꼬리표(여름용·겨울용·사계절)의 루틴을 보여 줘요.
+          꼬리표는 '루틴' 탭에서 루틴을 누르고 '이름·시간대·계절 바꾸기'에서 달 수 있어요.
+          맞는 꼬리표 루틴이 없으면 요일표 루틴을 그대로 써요.
+        </p>
+        <form id="weather-form">
+          <label class="field">
+            <span>도시</span>
+            <!-- 도시 목록은 app.js가 채움 -->
+            <select name="city"></select>
+          </label>
+
+          <h3 class="sheet-subtitle">여름용 추천 (둘 중 하나만 맞아도)</h3>
+          <label class="field">
+            <span>기온이 몇 °C 이상</span>
+            <input type="number" name="hotTemp" step="0.1" required>
+          </label>
+          <label class="field">
+            <span>습도가 몇 % 이상</span>
+            <input type="number" name="humidHigh" min="0" max="100" step="1" inputmode="numeric" required>
+          </label>
+
+          <h3 class="sheet-subtitle">겨울용 추천 (둘 중 하나만 맞아도)</h3>
+          <label class="field">
+            <span>기온이 몇 °C 이하</span>
+            <input type="number" name="coldTemp" step="0.1" required>
+          </label>
+          <label class="field">
+            <span>습도가 몇 % 이하</span>
+            <input type="number" name="humidLow" min="0" max="100" step="1" inputmode="numeric" required>
+          </label>
+        </form>
+        <p class="weather-rules" id="weather-rules"></p>
+        <button type="button" class="button-plain button-wide" id="weather-reset-button">기준 숫자 처음대로</button>
+
         <h2 class="list-title">기록 백업</h2>
         <p class="screen-help">
-          화장품·루틴·오늘 체크·피부과 기록을 파일 하나(JSON)로 저장해요.
+          화장품·루틴·오늘 체크·피부과 기록·날씨 설정을 파일 하나(JSON)로 저장해요.
           휴대폰을 바꾸거나 브라우저 기록을 지우기 전에 꼭 해 두세요.
         </p>
         <button type="button" class="button-primary button-wide" id="export-data-button">데이터 내보내기</button>
@@ -302,6 +350,17 @@
         </select>
       </label>
 
+      <!-- 계절 꼬리표: "오늘" 화면이 날씨를 보고 이 꼬리표의 루틴을 골라 줌 -->
+      <label class="field">
+        <span>계절 꼬리표</span>
+        <select name="season">
+          <option value="">없음 (요일표대로만)</option>
+          <option value="summer">여름용</option>
+          <option value="winter">겨울용</option>
+          <option value="all">사계절</option>
+        </select>
+      </label>
+
       <div class="sheet-buttons">
         <button type="submit" class="button-primary">저장</button>
         <button type="button" class="button-plain" id="routine-info-cancel">취소</button>
@@ -315,7 +374,7 @@
     <p class="screen-help">지금 쓰는 중인 화장품을 고르면 바르는 순서대로 자동 정렬돼요.</p>
     <ol class="routine-steps" id="detail-steps"></ol>
     <button type="button" class="button-primary button-wide" id="detail-pick-button">제품 고르기</button>
-    <button type="button" class="button-plain button-wide" id="detail-rename-button">이름·시간대 바꾸기</button>
+    <button type="button" class="button-plain button-wide" id="detail-rename-button">이름·시간대·계절 바꾸기</button>
     <button type="button" class="button-plain button-wide" id="detail-close-button">닫기</button>
     <button type="button" class="button-plain button-delete" id="detail-delete-button">이 루틴 삭제</button>
   </dialog>

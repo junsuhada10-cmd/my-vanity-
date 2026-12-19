@@ -38,6 +38,7 @@ function showScreen(screenId) {
   if (screenId === "screen-today") {
     previewDayKey = null;
     renderToday();
+    refreshWeather(false); // 날씨가 30분보다 오래됐으면 새로 받아 옴
   }
 }
 
@@ -415,8 +416,17 @@ addProductButton.addEventListener("click", function () {
 // 정렬 순서와 아침/저녁 제한은 order.js에 있다.
 
 // 루틴 목록 저장 이름표
-// 저장 모양: [{ id, name, time: "morning" 또는 "evening", steps: [제품 id, ...], createdAt }, ...]
+// 저장 모양: [{ id, name, time: "morning" 또는 "evening",
+//   season: "summer"(여름용) | "winter"(겨울용) | "all"(사계절) | ""(꼬리표 없음),
+//   steps: [제품 id, ...], createdAt }, ...]
 const ROUTINE_LIST_KEY = "myVanity.routineList";
+
+// 계절 꼬리표 → 화면 글자 ("오늘" 화면이 날씨를 보고 이 꼬리표의 루틴을 골라 줌)
+const SEASON_LABELS = {
+  summer: "여름용",
+  winter: "겨울용",
+  all: "사계절",
+};
 
 // 주간 표 저장 이름표
 // 저장 모양: { mon: { morning: 루틴 id 또는 "", evening: 루틴 id 또는 "" }, tue: ..., sun: ... }
@@ -479,6 +489,7 @@ function loadRoutineList() {
       return r && r.id && TIMES.includes(r.time);
     }).map(function (r) {
       r.steps = Array.isArray(r.steps) ? r.steps : [];
+      r.season = SEASON_LABELS[r.season] ? r.season : ""; // 꼬리표가 없던 예전 루틴은 "없음"
       return r;
     });
   } catch (error) {
@@ -824,6 +835,13 @@ function makeRoutineItem(routine, plan) {
   const name = document.createElement("span");
   name.className = "product-name";
   name.textContent = routine.name;
+  // 계절 꼬리표가 있으면 이름 옆에 작게
+  if (routine.season) {
+    const tag = document.createElement("span");
+    tag.className = "season-tag";
+    tag.textContent = SEASON_LABELS[routine.season];
+    name.appendChild(tag);
+  }
 
   const days = daysOfRoutine(routine, plan);
   const info = document.createElement("span");
@@ -875,7 +893,8 @@ function renderDetail(list) {
     return;
   }
 
-  routineDetailTitle.textContent = routine.name + " (" + TIME_LABELS[routine.time] + ")";
+  routineDetailTitle.textContent = routine.name + " (" + TIME_LABELS[routine.time] +
+    (routine.season ? " · " + SEASON_LABELS[routine.season] : "") + ")";
 
   const products = routineProducts(routine);
   detailSteps.innerHTML = "";
@@ -956,18 +975,20 @@ document.getElementById("detail-delete-button").addEventListener("click", functi
 
 // ----- 루틴 이름·시간대 창 -----
 
-// routine이 없으면 "새 루틴", 있으면 "이름·시간대 바꾸기"
+// routine이 없으면 "새 루틴", 있으면 "이름·시간대·계절 바꾸기"
 function openInfoForm(routine) {
   routineInfoForm.reset();
   if (routine) {
     infoEditingId = routine.id;
-    routineInfoTitle.textContent = "이름·시간대 바꾸기";
+    routineInfoTitle.textContent = "이름·시간대·계절 바꾸기";
     routineInfoForm.elements.name.value = routine.name;
     routineInfoForm.elements.time.value = routine.time;
+    routineInfoForm.elements.season.value = routine.season;
   } else {
     infoEditingId = null;
     routineInfoTitle.textContent = "새 루틴";
     routineInfoForm.elements.time.value = "morning";
+    routineInfoForm.elements.season.value = "";
   }
   routineInfoDialog.showModal();
 }
@@ -984,6 +1005,7 @@ routineInfoForm.addEventListener("submit", function (event) {
     return;
   }
   const time = f.time.value;
+  const season = SEASON_LABELS[f.season.value] ? f.season.value : "";
   const list = loadRoutineList();
 
   if (infoEditingId) {
@@ -992,6 +1014,7 @@ routineInfoForm.addEventListener("submit", function (event) {
     if (routine) {
       const oldTime = routine.time;
       routine.name = name;
+      routine.season = season;
 
       if (time !== oldTime) {
         routine.time = time;
@@ -1022,6 +1045,7 @@ routineInfoForm.addEventListener("submit", function (event) {
       id: makeId(),
       name: name,
       time: time,
+      season: season,
       steps: [],
       createdAt: Date.now(),
     };
@@ -1267,14 +1291,15 @@ function renderToday() {
   const date = todayString();
 
   todayDate.textContent = formatKoreanDate(new Date());
+  renderWeather(); // 날씨 카드 (아래 "날씨" 부분에 있음)
   renderReminders(); // 피부과 방문 알림 카드 (관리 기록 부분에 있음)
   renderDayPicker(today, shownKey);
 
   previewNote.hidden = !isPreview;
   if (isPreview) {
     previewNote.textContent =
-      dayLabel(shownKey) + "요일 루틴 미리 보기예요. 체크는 오늘(" + dayLabel(today) +
-      ")만 할 수 있어요. '" + dayLabel(today) + "' 버튼을 누르면 오늘로 돌아가요.";
+      dayLabel(shownKey) + "요일 루틴 미리 보기예요 (날씨 추천 없이 요일표대로). 체크는 오늘(" +
+      dayLabel(today) + ")만 할 수 있어요. '" + dayLabel(today) + "' 버튼을 누르면 오늘로 돌아가요.";
   }
 
   const list = loadRoutineList();
@@ -1285,7 +1310,11 @@ function renderToday() {
     const nameLine = document.getElementById("today-name-" + time);
     const steps = document.getElementById("today-steps-" + time);
     const progress = document.getElementById("today-progress-" + time);
-    const routine = findRoutine(list, plan[shownKey][time]);
+    // 오늘은 날씨에 맞는 꼬리표 루틴을 먼저 찾고, 미리 보기는 요일표대로
+    const picked = isPreview
+      ? { routine: findRoutine(list, plan[shownKey][time]), note: "" }
+      : pickTodayRoutine(list, plan, shownKey, time);
+    const routine = picked.routine;
 
     steps.innerHTML = "";
     progress.textContent = "";
@@ -1301,7 +1330,8 @@ function renderToday() {
       return;
     }
 
-    nameLine.textContent = routine.name;
+    // 예: "여름 저녁 · 날씨 추천(여름용)" / "기본 저녁 · 요일표 (여름용 저녁 루틴이 없어요)"
+    nameLine.textContent = routine.name + (picked.note ? " · " + picked.note : "");
     const products = routineProducts(routine);
 
     if (products.length === 0) {
@@ -1335,6 +1365,343 @@ function renderToday() {
 // 앱을 켜 둔 채 자정이 지났다가 다시 보면 새 날짜로 다시 그림
 document.addEventListener("visibilitychange", function () {
   if (!document.hidden) renderToday();
+});
+
+
+// =====================================================
+// ===== 날씨와 계절 루틴 =====
+// =====================================================
+// Open-Meteo(무료 날씨 서비스, 가입·키 필요 없음)에서 고른 도시의 지금 기온과 습도를 받아
+// "오늘" 화면 위쪽에 보여 주고, 규칙에 따라 여름용·겨울용·사계절 중 하나를 추천한다.
+//   기온 ≥ 여름 기준 또는 습도 ≥ 여름 기준 → 여름용
+//   (아니고) 기온 ≤ 겨울 기준 또는 습도 ≤ 겨울 기준 → 겨울용
+//   그 사이 → 사계절
+// 추천 꼬리표가 달린 루틴이 있으면 "오늘" 화면에 그 루틴을, 없으면 요일표 루틴을 그대로 보여 준다.
+
+// 날씨 설정 저장 이름표
+// 저장 모양: { city: "서울", hotTemp: 25, humidHigh: 70, coldTemp: 5, humidLow: 35 }
+const WEATHER_SETTINGS_KEY = "myVanity.weatherSettings";
+
+// 마지막으로 받은 날씨 저장 이름표 (인터넷이 끊겨도 오늘 받은 값은 쓸 수 있게)
+// 저장 모양: { city: "서울", temp: 3.2, humidity: 45, fetchedAt: 받은 시각(숫자) }
+const WEATHER_CACHE_KEY = "myVanity.weather";
+
+const WEATHER_DEFAULTS = {
+  city: "서울",
+  hotTemp: 25,
+  humidHigh: 70,
+  coldTemp: 5,
+  humidLow: 35,
+};
+
+// 기준 숫자 칸: 이름표, 넣을 수 있는 범위
+const WEATHER_NUMBERS = [
+  { key: "hotTemp", min: -50, max: 50 },
+  { key: "humidHigh", min: 0, max: 100 },
+  { key: "coldTemp", min: -50, max: 50 },
+  { key: "humidLow", min: 0, max: 100 },
+];
+
+// 고를 수 있는 도시와 위치(위도·경도). 도시를 더하려면 여기에 한 줄 추가하면 된다.
+const CITIES = [
+  { name: "서울", lat: 37.5665, lon: 126.978 },
+  { name: "인천", lat: 37.4563, lon: 126.7052 },
+  { name: "수원", lat: 37.2636, lon: 127.0286 },
+  { name: "춘천", lat: 37.8813, lon: 127.7298 },
+  { name: "강릉", lat: 37.7519, lon: 128.8761 },
+  { name: "청주", lat: 36.6424, lon: 127.489 },
+  { name: "세종", lat: 36.48, lon: 127.289 },
+  { name: "대전", lat: 36.3504, lon: 127.3845 },
+  { name: "전주", lat: 35.8242, lon: 127.148 },
+  { name: "광주", lat: 35.1595, lon: 126.8526 },
+  { name: "대구", lat: 35.8714, lon: 128.6014 },
+  { name: "포항", lat: 36.019, lon: 129.3435 },
+  { name: "울산", lat: 35.5384, lon: 129.3114 },
+  { name: "창원", lat: 35.228, lon: 128.6811 },
+  { name: "부산", lat: 35.1796, lon: 129.0756 },
+  { name: "제주", lat: 33.4996, lon: 126.5312 },
+];
+
+const WEATHER_MAX_AGE = 30 * 60 * 1000; // 30분이 지나면 새로 받아 옴
+const WEATHER_TIMEOUT = 10 * 1000; // 10초 안에 답이 없으면 포기
+
+const weatherPlace = document.getElementById("weather-place");
+const weatherNow = document.getElementById("weather-now");
+const weatherMessage = document.getElementById("weather-message");
+const weatherPick = document.getElementById("weather-pick");
+const weatherRefresh = document.getElementById("weather-refresh");
+const weatherForm = document.getElementById("weather-form");
+
+// 지금 날씨를 받아 오는 중인 도시 (아니면 null)
+let weatherLoadingCity = null;
+// 마지막으로 받으려다 실패했는지
+let weatherFailed = false;
+
+
+// ----- 설정 읽고 쓰기 -----
+
+function findCity(name) {
+  return CITIES.find(function (city) {
+    return city.name === name;
+  });
+}
+
+// 저장된 설정을 확인해서, 이상한 값은 기본값으로 바꿔 돌려줌
+function cleanWeatherSettings(saved) {
+  const settings = Object.assign({}, WEATHER_DEFAULTS);
+  if (!saved || typeof saved !== "object") return settings;
+  if (findCity(saved.city)) settings.city = saved.city;
+  WEATHER_NUMBERS.forEach(function (item) {
+    const value = saved[item.key];
+    if (typeof value === "number" && isFinite(value) && value >= item.min && value <= item.max) {
+      settings[item.key] = value;
+    }
+  });
+  return settings;
+}
+
+function loadWeatherSettings() {
+  try {
+    return cleanWeatherSettings(JSON.parse(localStorage.getItem(WEATHER_SETTINGS_KEY)));
+  } catch (error) {
+    return cleanWeatherSettings(null);
+  }
+}
+
+function saveWeatherSettings(settings) {
+  localStorage.setItem(WEATHER_SETTINGS_KEY, JSON.stringify(settings));
+}
+
+function loadWeatherCache() {
+  try {
+    const cache = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY));
+    if (cache && typeof cache.temp === "number" && typeof cache.humidity === "number" &&
+        typeof cache.fetchedAt === "number") {
+      return cache;
+    }
+  } catch (error) {
+    // 깨져 있으면 없는 것으로
+  }
+  return null;
+}
+
+// 이 도시에서 "오늘" 받은 날씨 (없거나 어제 받은 것이면 null)
+function todayWeather(city) {
+  const cache = loadWeatherCache();
+  if (!cache || cache.city !== city) return null;
+  if (toDateString(new Date(cache.fetchedAt)) !== todayString()) return null;
+  return cache;
+}
+
+
+// ----- 규칙 -----
+
+// 날씨 → "summer" | "winter" | "all"
+function seasonFor(weather, settings) {
+  if (weather.temp >= settings.hotTemp || weather.humidity >= settings.humidHigh) return "summer";
+  if (weather.temp <= settings.coldTemp || weather.humidity <= settings.humidLow) return "winter";
+  return "all";
+}
+
+// 오늘 추천 꼬리표 (날씨를 아직 못 받았으면 null)
+function currentSeason() {
+  const settings = loadWeatherSettings();
+  const weather = todayWeather(settings.city);
+  return weather ? seasonFor(weather, settings) : null;
+}
+
+// 오늘 이 시간대에 보여 줄 루틴 고르기 → { routine, note }
+// 1) 추천 꼬리표 루틴이 있으면 그것. 여러 개면 요일표 루틴(그 꼬리표일 때) → 먼저 만든 것 순
+// 2) 없으면 요일표 루틴 그대로
+function pickTodayRoutine(list, plan, dayKey, time) {
+  const planned = findRoutine(list, plan[dayKey][time]);
+  const season = currentSeason();
+  if (!season) return { routine: planned, note: "" };
+
+  const tagged = list.filter(function (r) {
+    return r.time === time && r.season === season;
+  }).sort(function (a, b) {
+    return a.createdAt - b.createdAt;
+  });
+
+  if (tagged.length === 0) {
+    return {
+      routine: planned,
+      note: planned ? "요일표 (" + SEASON_LABELS[season] + " " + TIME_LABELS[time] + " 루틴이 없어요)" : "",
+    };
+  }
+  const chosen = planned && planned.season === season ? planned : tagged[0];
+  return { routine: chosen, note: "날씨 추천(" + SEASON_LABELS[season] + ")" };
+}
+
+
+// ----- 날씨 받아 오기 -----
+
+// force가 true면 30분이 안 지났어도 새로 받음 (새로고침 버튼)
+function refreshWeather(force) {
+  const city = loadWeatherSettings().city;
+  if (weatherLoadingCity === city) return; // 이미 받는 중
+
+  const cache = loadWeatherCache();
+  const age = cache ? Date.now() - cache.fetchedAt : Infinity;
+  if (!force && cache && cache.city === city && age >= 0 && age < WEATHER_MAX_AGE) return;
+
+  const place = findCity(city);
+  const url = "https://api.open-meteo.com/v1/forecast" +
+    "?latitude=" + place.lat + "&longitude=" + place.lon +
+    "&current=temperature_2m,relative_humidity_2m&timezone=auto";
+
+  weatherLoadingCity = city;
+  weatherFailed = false;
+  renderWeather();
+
+  // 너무 오래 걸리면 끊기
+  const controller = new AbortController();
+  const timer = setTimeout(function () {
+    controller.abort();
+  }, WEATHER_TIMEOUT);
+
+  fetch(url, { signal: controller.signal }).then(function (response) {
+    if (!response.ok) throw new Error("날씨 서버 응답: " + response.status);
+    return response.json();
+  }).then(function (data) {
+    const now = data && data.current;
+    if (!now || typeof now.temperature_2m !== "number" || typeof now.relative_humidity_2m !== "number") {
+      throw new Error("날씨 내용을 알아보지 못했어요.");
+    }
+    // 받는 사이에 도시를 바꿨으면 버림
+    if (loadWeatherSettings().city !== city) return;
+    localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({
+      city: city,
+      temp: now.temperature_2m,
+      humidity: now.relative_humidity_2m,
+      fetchedAt: Date.now(),
+    }));
+  }).catch(function (error) {
+    console.error(error);
+    if (loadWeatherSettings().city === city) weatherFailed = true;
+  }).then(function () {
+    clearTimeout(timer);
+    if (weatherLoadingCity === city) weatherLoadingCity = null;
+    renderToday(); // 날씨 카드와 추천 루틴을 다시 그림
+  });
+}
+
+
+// ----- 날씨 카드 그리기 -----
+
+// 3.24 → "3.2°C"
+function formatTemp(temp) {
+  return (Math.round(temp * 10) / 10) + "°C";
+}
+
+// 받은 시각 → "오후 2:05"
+function formatClock(time) {
+  return new Date(time).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+}
+
+function renderWeather() {
+  const settings = loadWeatherSettings();
+  const weather = todayWeather(settings.city);
+  const loading = weatherLoadingCity === settings.city;
+
+  weatherPlace.textContent = settings.city + (weather ? " · " + formatClock(weather.fetchedAt) + " 기준" : "");
+  weatherNow.textContent = weather
+    ? formatTemp(weather.temp) + " · 습도 " + Math.round(weather.humidity) + "%"
+    : "";
+
+  if (loading && !weather) {
+    weatherMessage.textContent = "날씨를 불러오는 중…";
+  } else if (weatherFailed && weather) {
+    weatherMessage.textContent = "새 날씨를 받지 못해서 아까 받은 날씨로 보여 줘요.";
+  } else if (weatherFailed) {
+    weatherMessage.textContent =
+      "날씨를 불러오지 못했어요. 인터넷 연결을 확인하고 ↻를 눌러 주세요. 지금은 요일표 루틴을 보여 줘요.";
+  } else {
+    weatherMessage.textContent = "";
+  }
+
+  weatherPick.textContent = weather
+    ? "추천: " + SEASON_LABELS[seasonFor(weather, settings)] + " 루틴"
+    : "";
+
+  weatherRefresh.disabled = loading;
+}
+
+weatherRefresh.addEventListener("click", function () {
+  refreshWeather(true);
+});
+
+// 앱을 다시 보면 날씨가 오래됐는지 확인
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) refreshWeather(false);
+});
+
+
+// ----- 설정 화면: 도시와 기준 숫자 -----
+
+// 설정 칸을 저장된 값으로 채우고, 지금 규칙을 글로 보여 줌
+function fillWeatherForm() {
+  const settings = loadWeatherSettings();
+  const f = weatherForm.elements;
+
+  if (f.city.options.length === 0) {
+    CITIES.forEach(function (city) {
+      const option = document.createElement("option");
+      option.value = city.name;
+      option.textContent = city.name;
+      f.city.appendChild(option);
+    });
+  }
+  f.city.value = settings.city;
+  WEATHER_NUMBERS.forEach(function (item) {
+    f[item.key].value = settings[item.key];
+  });
+
+  document.getElementById("weather-rules").textContent =
+    "지금 규칙\n" +
+    "· 기온 " + settings.hotTemp + "°C 이상이거나 습도 " + settings.humidHigh + "% 이상 → 여름용\n" +
+    "· 기온 " + settings.coldTemp + "°C 이하이거나 습도 " + settings.humidLow + "% 이하 → 겨울용\n" +
+    "· 그 사이 → 사계절\n" +
+    "(여름용 조건을 먼저 봐요. 맞는 꼬리표 루틴이 없으면 요일표 루틴을 써요.)";
+}
+
+// 칸을 바꾸면 바로 저장. 비웠거나 범위를 벗어난 숫자는 원래 값으로 돌려놓음
+weatherForm.addEventListener("change", function () {
+  const settings = loadWeatherSettings();
+  const f = weatherForm.elements;
+  const oldCity = settings.city;
+
+  if (findCity(f.city.value)) settings.city = f.city.value;
+  WEATHER_NUMBERS.forEach(function (item) {
+    const text = f[item.key].value;
+    const value = text === "" ? NaN : Number(text);
+    if (isFinite(value) && value >= item.min && value <= item.max) {
+      settings[item.key] = Math.round(value * 10) / 10;
+    }
+  });
+
+  saveWeatherSettings(settings);
+  fillWeatherForm();
+  if (settings.city !== oldCity) {
+    weatherFailed = false;
+    refreshWeather(true); // 새 도시 날씨 받아 오기
+  }
+  renderToday();
+});
+
+// 엔터를 눌러도 화면이 새로고침되지 않게
+weatherForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+});
+
+// 기준 숫자만 처음대로 (도시는 그대로)
+document.getElementById("weather-reset-button").addEventListener("click", function () {
+  const settings = loadWeatherSettings();
+  const reset = Object.assign({}, WEATHER_DEFAULTS, { city: settings.city });
+  saveWeatherSettings(reset);
+  fillWeatherForm();
+  renderToday();
 });
 
 
@@ -2919,6 +3286,7 @@ exportDataButton.addEventListener("click", function () {
       weekPlan: loadWeekPlan(),
       checks: loadChecks(),
       clinicPackages: loadPackages(),
+      weatherSettings: loadWeatherSettings(),
     },
   };
   // 사람이 열어 봐도 읽기 쉽게 줄을 바꿔서 저장
@@ -3136,6 +3504,13 @@ function importData(backup) {
   });
   savePackages(packages);
 
+  // 6) 날씨 설정: 이 브라우저에서 아직 한 번도 바꾼 적 없을 때만 파일 내용을 씀
+  if (localStorage.getItem(WEATHER_SETTINGS_KEY) === null && data.weatherSettings) {
+    saveWeatherSettings(cleanWeatherSettings(data.weatherSettings));
+    fillWeatherForm();
+    refreshWeather(false); // 도시가 바뀌었을 수 있음
+  }
+
   // 화면 전부 다시 그리기
   renderProducts(); // 안에서 루틴도 다시 그림
   renderPackages();
@@ -3207,3 +3582,5 @@ migrateOldRoutines(); // 예전 루틴(아침 1개·저녁 1개)이 있으면 �
 renderProducts(); // 안에서 renderRoutines()도 함께 부름
 renderPackages();
 renderPhotos();
+fillWeatherForm(); // 설정 화면의 도시·기준 숫자 칸
+refreshWeather(false); // 지금 날씨 받아 오기 (30분 안에 받은 게 있으면 그대로 씀)
