@@ -34,10 +34,41 @@ body {
   border-right: 1px solid var(--line);
 }
 
+/* ===== 맨 위 줄: 오른쪽에 톱니바퀴(설정) 버튼 ===== */
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 0;
+}
+
+.settings-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--black);
+  cursor: pointer;
+}
+
+/* 설정 화면을 보고 있을 때: 민트 동그라미 */
+.settings-button.is-active {
+  background: var(--mint);
+}
+
+.settings-button:focus-visible {
+  outline: 2px solid var(--black);
+  outline-offset: 2px;
+}
+
 /* ===== 화면 영역 ===== */
 .screens {
-  /* 아래 탭에 내용이 가려지지 않도록 탭 높이만큼 아래 여백 */
-  padding: 24px 20px calc(var(--tabbar-height) + 24px + env(safe-area-inset-bottom));
+  /* 위는 톱니바퀴 줄 바로 아래, 아래는 탭에 내용이 가려지지 않도록 탭 높이만큼 여백 */
+  padding: 0 20px calc(var(--tabbar-height) + 24px + env(safe-area-inset-bottom));
 }
 
 .screen h1 {

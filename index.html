@@ -19,7 +19,21 @@
 <body>
   <div class="app">
 
-    <!-- 화면 영역: 아래 다섯 화면 중 하나만 보인다 -->
+    <!-- 맨 위 줄: 오른쪽 톱니바퀴 = 설정 화면 열기 -->
+    <header class="topbar">
+      <button type="button" class="settings-button" id="settings-button" aria-label="설정">
+        <!-- 톱니바퀴 그림: 가운데 동그라미 + 톱니 8개 -->
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"
+          fill="none" stroke="currentColor" stroke-linecap="round">
+          <circle cx="12" cy="12" r="5.5" stroke-width="2.2"/>
+          <circle cx="12" cy="12" r="1.8" stroke-width="2"/>
+          <path stroke-width="3" d="M17.5 12H20.5 M15.9 15.9L18 18 M12 17.5V20.5 M8.1 15.9L6 18
+            M6.5 12H3.5 M8.1 8.1L6 6 M12 6.5V3.5 M15.9 8.1L18 6"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- 화면 영역: 아래 화면 중 하나만 보인다 (설정 화면은 톱니바퀴로 엶) -->
     <main class="screens">
       <section class="screen" id="screen-today">
         <h1>오늘</h1>
@@ -162,6 +176,37 @@
       <section class="screen" id="screen-search" hidden>
         <h1>찾기</h1>
         <p class="placeholder">준비 중</p>
+      </section>
+
+      <section class="screen" id="screen-settings" hidden>
+        <h1>설정</h1>
+
+        <h2 class="list-title">기록 백업</h2>
+        <p class="screen-help">
+          화장품·루틴·오늘 체크·피부과 기록을 파일 하나(JSON)로 저장해요.
+          휴대폰을 바꾸거나 브라우저 기록을 지우기 전에 꼭 해 두세요.
+        </p>
+        <button type="button" class="button-primary button-wide" id="export-data-button">데이터 내보내기</button>
+
+        <h2 class="list-title">사진 백업</h2>
+        <p class="screen-help">
+          사진 일지는 용량이 커서 따로 저장해요. 사진이 많으면 시간이 조금 걸려요.
+        </p>
+        <button type="button" class="button-plain button-wide" id="export-photos-button">사진 내보내기</button>
+
+        <h2 class="list-title">가져오기</h2>
+        <p class="screen-help">
+          내보낸 파일(기록 파일이나 사진 파일)을 고르면 지금 기록에 합쳐요.
+          이미 있는 기록은 그대로 두고, 없는 것만 더해요. 지우는 건 없어요.
+        </p>
+        <button type="button" class="button-plain button-wide" id="import-button">가져오기</button>
+        <!-- 실제 파일 고르는 칸은 숨겨 두고, 위 버튼을 누르면 대신 눌러 줌 -->
+        <input type="file" id="import-input" accept=".json,application/json" hidden>
+
+        <p class="storage-note">
+          모든 기록은 이 브라우저 안에만 저장돼요.
+          브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있으니, 가끔 내보내기로 백업해 두세요.
+        </p>
       </section>
     </main>
 

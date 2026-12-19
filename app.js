@@ -21,6 +21,16 @@ function showScreen(screenId) {
     }
   });
 
+  // 설정 화면이면 톱니바퀴를 민트로 (아래 탭은 모두 꺼진 상태)
+  const settingsButton = document.getElementById("settings-button");
+  const isSettings = screenId === "screen-settings";
+  settingsButton.classList.toggle("is-active", isSettings);
+  if (isSettings) {
+    settingsButton.setAttribute("aria-current", "page");
+  } else {
+    settingsButton.removeAttribute("aria-current");
+  }
+
   // 3) 새 화면은 맨 위부터 보이게
   window.scrollTo(0, 0);
 
@@ -2839,6 +2849,354 @@ compareDialog.addEventListener("close", function () {
   document.getElementById("compare-photo-0").removeAttribute("src");
   document.getElementById("compare-photo-1").removeAttribute("src");
 });
+
+
+// =====================================================
+// ===== 설정 · 백업 (내보내기 / 가져오기) =====
+// =====================================================
+// 톱니바퀴를 누르면 설정 화면이 열린다.
+// "데이터 내보내기": 사진을 뺀 모든 기록을 날짜가 붙은 JSON 파일 하나로 저장
+//   (JSON = 글자로 된 데이터 파일 형식. 메모장으로도 열어 볼 수 있다)
+// "사진 내보내기": 사진 일지를 따로 JSON 파일로 저장 (사진은 글자로 바꿔서 넣음)
+// "가져오기": 위 두 파일 중 하나를 골라 지금 기록에 합친다.
+//   같은 기록(같은 id)이 이미 있으면 그대로 두고, 없는 것만 더한다. 지우는 건 없다.
+
+// 내보낸 파일 맨 앞에 붙는 표시. 가져올 때 "이 앱 파일이 맞는지" 확인하는 데 쓴다.
+const BACKUP_APP = "my-vanity";
+const BACKUP_VERSION = 1;
+
+const exportDataButton = document.getElementById("export-data-button");
+const exportPhotosButton = document.getElementById("export-photos-button");
+const importButton = document.getElementById("import-button");
+const importInput = document.getElementById("import-input");
+
+document.getElementById("settings-button").addEventListener("click", function () {
+  showScreen("screen-settings");
+});
+
+
+// ----- 파일로 내려받기 -----
+
+// parts: 파일에 들어갈 글자 조각들. 사진 파일처럼 클 때 한 덩어리로 합치지 않고 조각째 넘긴다.
+function downloadFile(parts, fileName) {
+  const blob = new Blob(parts, { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // 바로 지우면 내려받기가 끊길 수 있어서 조금 뒤에 정리
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+  }, 60000);
+}
+
+// 버튼을 "하는 중…"으로 바꿔 두 번 누르지 않게. 끝나면 원래대로 돌리는 함수를 돌려줌
+function setBusy(button, busyText) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = busyText;
+  return function () {
+    button.disabled = false;
+    button.textContent = original;
+  };
+}
+
+
+// ----- 데이터 내보내기 -----
+
+exportDataButton.addEventListener("click", function () {
+  const backup = {
+    app: BACKUP_APP,
+    kind: "data",
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    data: {
+      products: loadProducts(),
+      routineList: loadRoutineList(),
+      weekPlan: loadWeekPlan(),
+      checks: loadChecks(),
+      clinicPackages: loadPackages(),
+    },
+  };
+  // 사람이 열어 봐도 읽기 쉽게 줄을 바꿔서 저장
+  downloadFile([JSON.stringify(backup, null, 2)], "내화장대-기록-" + todayString() + ".json");
+});
+
+
+// ----- 사진 내보내기 -----
+
+// 사진 파일(Blob) → 글자로 바꾼 사진 ("data:image/jpeg;base64,...")
+function blobToDataUrl(blob) {
+  return new Promise(function (resolve, reject) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      resolve(reader.result);
+    };
+    reader.onerror = function () {
+      reject(reader.error);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+// 글자로 바꾼 사진 → 다시 사진 파일(Blob)
+function dataUrlToBlob(dataUrl) {
+  const comma = dataUrl.indexOf(",");
+  const type = (dataUrl.slice(5, comma).split(";")[0]) || "image/jpeg";
+  const bytes = atob(dataUrl.slice(comma + 1));
+  const array = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    array[i] = bytes.charCodeAt(i);
+  }
+  return new Blob([array], { type: type });
+}
+
+exportPhotosButton.addEventListener("click", function () {
+  const done = setBusy(exportPhotosButton, "사진 모으는 중…");
+
+  getAllPhotos().then(function (photos) {
+    if (photos.length === 0) {
+      alert("저장된 사진이 없어요.");
+      return;
+    }
+    // 오래된 사진부터 순서대로
+    photos.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return a.createdAt - b.createdAt;
+    });
+
+    const header = {
+      app: BACKUP_APP,
+      kind: "photos",
+      version: BACKUP_VERSION,
+      exportedAt: new Date().toISOString(),
+    };
+    // 파일 앞부분: {"app":..., "photos":[  (마지막 "}"를 떼고 사진 목록을 이어 붙임)
+    const parts = [JSON.stringify(header).slice(0, -1) + ',"photos":['];
+
+    // 사진을 한 장씩 글자로 바꿔 붙임 (한꺼번에 하면 휴대폰 메모리가 모자랄 수 있음)
+    let chain = Promise.resolve();
+    photos.forEach(function (photo, index) {
+      chain = chain.then(function () {
+        return Promise.all([
+          photo.image ? blobToDataUrl(photo.image) : "",
+          photo.thumb ? blobToDataUrl(photo.thumb) : "",
+        ]).then(function (urls) {
+          const copy = Object.assign({}, photo, { image: urls[0], thumb: urls[1] });
+          if (index > 0) parts.push(",");
+          parts.push(JSON.stringify(copy));
+        });
+      });
+    });
+
+    return chain.then(function () {
+      parts.push("]}");
+      downloadFile(parts, "내화장대-사진-" + todayString() + ".json");
+    });
+  }).catch(function (error) {
+    console.error(error);
+    alert("사진을 내보내지 못했어요.\n(" + (error && error.message ? error.message : error) + ")");
+  }).then(done);
+});
+
+
+// ----- 가져오기 -----
+
+importButton.addEventListener("click", function () {
+  importInput.click();
+});
+
+importInput.addEventListener("change", function () {
+  const file = importInput.files[0];
+  importInput.value = ""; // 같은 파일을 다시 골라도 다시 동작하게
+  if (!file) return;
+
+  const done = setBusy(importButton, "읽는 중…");
+  file.text().then(function (text) {
+    let backup = null;
+    try {
+      backup = JSON.parse(text);
+    } catch (error) {
+      backup = null;
+    }
+    if (!backup || backup.app !== BACKUP_APP) {
+      alert("'내 화장대'에서 내보낸 파일이 아니에요. 파일을 다시 확인해 주세요.");
+      return;
+    }
+    if (backup.kind === "data" && backup.data && typeof backup.data === "object") {
+      return importData(backup);
+    }
+    if (backup.kind === "photos" && Array.isArray(backup.photos)) {
+      return importPhotos(backup);
+    }
+    alert("파일 내용을 알아보지 못했어요.");
+  }).catch(function (error) {
+    console.error(error);
+    alert("가져오지 못했어요.\n(" + (error && error.message ? error.message : error) + ")");
+  }).then(done);
+});
+
+// "2026-12-19T03:00:00Z" → "2026-12-19"에 내보낸 파일
+function exportedText(backup) {
+  const day = typeof backup.exportedAt === "string" ? backup.exportedAt.slice(0, 10) : "";
+  return day ? day + "에 내보낸 " : "";
+}
+
+// id로 합치기: 지금 목록에 없는 id만 뒤에 더함. 더한 개수를 돌려줌
+// isValid: 들여올 만한 기록인지 확인하는 함수
+function mergeById(current, incoming, isValid) {
+  if (!Array.isArray(incoming)) return 0;
+  const ids = new Set(current.map(function (item) {
+    return item.id;
+  }));
+  let added = 0;
+  incoming.forEach(function (item) {
+    if (!item || typeof item !== "object" || typeof item.id !== "string") return;
+    if (ids.has(item.id) || !isValid(item)) return;
+    current.push(item);
+    ids.add(item.id);
+    added++;
+  });
+  return added;
+}
+
+function importData(backup) {
+  const data = backup.data;
+  const countOf = function (list) {
+    return Array.isArray(list) ? list.length : 0;
+  };
+  const ok = confirm(
+    exportedText(backup) + "기록 파일을 지금 기록에 합칠까요?\n\n" +
+    "파일 안: 화장품 " + countOf(data.products) + "개, 루틴 " + countOf(data.routineList) +
+    "개, 시술 패키지 " + countOf(data.clinicPackages) + "개\n\n" +
+    "이미 있는 기록은 그대로 두고, 없는 것만 더해요."
+  );
+  if (!ok) return;
+
+  // 1) 화장품
+  const products = loadProducts();
+  const addedProducts = mergeById(products, data.products, function (p) {
+    return typeof p.name === "string";
+  });
+  saveProducts(products);
+
+  // 2) 루틴
+  const routines = loadRoutineList();
+  const addedRoutines = mergeById(routines, data.routineList, function (r) {
+    return TIMES.includes(r.time);
+  });
+  saveRoutineList(routines);
+
+  // 3) 주간 표: 지금 비어 있는 칸만 파일 내용으로 채움 (있는 루틴일 때만)
+  const plan = loadWeekPlan();
+  const incomingPlan = data.weekPlan && typeof data.weekPlan === "object" ? data.weekPlan : {};
+  const routineIds = new Set(routines.map(function (r) {
+    return r.id;
+  }));
+  DAYS.forEach(function (day) {
+    const incomingDay = incomingPlan[day.key] || {};
+    TIMES.forEach(function (time) {
+      const id = incomingDay[time];
+      if (!plan[day.key][time] && typeof id === "string" && routineIds.has(id)) {
+        plan[day.key][time] = id;
+      }
+    });
+  });
+  saveWeekPlan(plan);
+
+  // 4) 오늘 체크 기록: 없는 날짜·시간대는 더하고, 같은 루틴이면 체크한 것을 합침
+  const checks = loadChecks();
+  const incomingChecks = data.checks && typeof data.checks === "object" ? data.checks : {};
+  Object.keys(incomingChecks).forEach(function (date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const incomingDay = incomingChecks[date] || {};
+    TIMES.forEach(function (time) {
+      const entry = incomingDay[time];
+      if (!entry || !Array.isArray(entry.done)) return;
+      if (!checks[date]) checks[date] = {};
+      const mine = checks[date][time];
+      if (!mine) {
+        checks[date][time] = { routineId: entry.routineId, done: entry.done.slice() };
+      } else if (mine.routineId === entry.routineId && Array.isArray(mine.done)) {
+        entry.done.forEach(function (id) {
+          if (!mine.done.includes(id)) mine.done.push(id);
+        });
+      }
+    });
+  });
+  saveChecks(checks);
+
+  // 5) 피부과 시술 패키지
+  const packages = loadPackages();
+  const addedPackages = mergeById(packages, data.clinicPackages, function (p) {
+    return typeof p.name === "string";
+  });
+  savePackages(packages);
+
+  // 화면 전부 다시 그리기
+  renderProducts(); // 안에서 루틴도 다시 그림
+  renderPackages();
+  renderToday();
+
+  alert(
+    "합쳤어요!\n새로 더한 것: 화장품 " + addedProducts + "개, 루틴 " + addedRoutines +
+    "개, 시술 패키지 " + addedPackages + "개\n(이미 있던 기록은 그대로 뒀어요)"
+  );
+}
+
+function importPhotos(backup) {
+  const ok = confirm(
+    exportedText(backup) + "사진 파일을 사진 일지에 합칠까요?\n\n" +
+    "파일 안: 사진 " + backup.photos.length + "장\n" +
+    "이미 있는 사진은 그대로 두고, 없는 것만 더해요."
+  );
+  if (!ok) return;
+
+  importButton.textContent = "사진 넣는 중…";
+  let added = 0;
+  let skipped = 0;
+
+  // 한 장씩 차례로 저장
+  let chain = Promise.resolve();
+  backup.photos.forEach(function (item) {
+    chain = chain.then(function () {
+      if (!item || typeof item.id !== "string" || typeof item.image !== "string" ||
+          !item.image.startsWith("data:image/")) {
+        skipped++;
+        return;
+      }
+      return getPhoto(item.id).then(function (existing) {
+        if (existing) {
+          skipped++;
+          return;
+        }
+        const record = Object.assign({}, item, {
+          image: dataUrlToBlob(item.image),
+          // 작은 사진이 없으면 큰 사진을 대신 씀
+          thumb: typeof item.thumb === "string" && item.thumb.startsWith("data:image/")
+            ? dataUrlToBlob(item.thumb)
+            : dataUrlToBlob(item.image),
+        });
+        return putPhoto(record).then(function () {
+          added++;
+        });
+      });
+    });
+  });
+
+  return chain.then(function () {
+    renderPhotos();
+    alert("사진 " + added + "장을 더했어요." +
+      (skipped ? "\n(이미 있거나 읽을 수 없는 " + skipped + "장은 건너뛰었어요)" : ""));
+  }, function (error) {
+    renderPhotos();
+    if (added) alert("사진 " + added + "장까지 넣고 멈췄어요.");
+    alertPhotoError(error);
+  });
+}
 
 
 // =====================================================
