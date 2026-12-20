@@ -3328,7 +3328,7 @@ exportDataButton.addEventListener("click", function () {
     },
   };
   // 사람이 열어 봐도 읽기 쉽게 줄을 바꿔서 저장
-  downloadFile([JSON.stringify(backup, null, 2)], "내화장대-기록-" + todayString() + ".json");
+  downloadFile([JSON.stringify(backup, null, 2)], "GyeolLog-기록-" + todayString() + ".json");
 });
 
 
@@ -3400,7 +3400,7 @@ exportPhotosButton.addEventListener("click", function () {
 
     return chain.then(function () {
       parts.push("]}");
-      downloadFile(parts, "내화장대-사진-" + todayString() + ".json");
+      downloadFile(parts, "GyeolLog-사진-" + todayString() + ".json");
     });
   }).catch(function (error) {
     console.error(error);
@@ -3429,7 +3429,7 @@ importInput.addEventListener("change", function () {
       backup = null;
     }
     if (!backup || backup.app !== BACKUP_APP) {
-      alert("'내 화장대'에서 내보낸 파일이 아니에요. 파일을 다시 확인해 주세요.");
+      alert("'Gyeol Log'에서 내보낸 파일이 아니에요. 파일을 다시 확인해 주세요.");
       return;
     }
     if (backup.kind === "data" && backup.data && typeof backup.data === "object") {

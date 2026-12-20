@@ -1,7 +1,7 @@
 {
-  "name": "내 화장대",
-  "short_name": "화장대",
-  "description": "화장품, 루틴, 관리 기록을 정리하는 내 화장대",
+  "name": "Gyeol Log",
+  "short_name": "Gyeol Log",
+  "description": "화장품, 루틴, 관리 기록을 정리하는 Gyeol Log",
   "lang": "ko",
   "start_url": "./index.html",
   "scope": "./",

@@ -1,4 +1,4 @@
--- ===== 내 화장대: Supabase 준비 =====
+-- ===== Gyeol Log: Supabase 준비 =====
 -- Supabase 화면 왼쪽 "SQL Editor"에 이 파일 내용을 통째로 붙여 넣고 "Run"을 누르세요.
 -- 여러 번 실행해도 괜찮아요.
 --
