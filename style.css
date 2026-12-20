@@ -810,9 +810,24 @@ div.today-step {
   cursor: pointer;
 }
 
-.weather-refresh:disabled {
-  opacity: 0.4;
-  cursor: default;
+.weather-refresh[hidden] {
+  display: none;
+}
+
+/* 날씨를 못 가져왔을 때: 옅은 테두리의 작은 한 줄로 조용히 */
+.weather-card.is-failed {
+  align-items: center;
+  padding: 4px 4px 4px 14px;
+  border-color: var(--line);
+}
+
+.weather-card.is-failed .weather-message {
+  margin: 0;
+  font-size: 13px;
+}
+
+.weather-place:empty {
+  display: none;
 }
 
 /* 설정 화면: 지금 규칙 정리 (줄바꿈 그대로) */

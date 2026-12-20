@@ -47,7 +47,8 @@
             <p class="weather-message" id="weather-message" aria-live="polite"></p>
             <span class="weather-pick" id="weather-pick"></span>
           </div>
-          <button type="button" class="weather-refresh" id="weather-refresh" aria-label="날씨 새로고침">↻</button>
+          <!-- 날씨를 못 가져왔을 때만 보이는 다시 시도 버튼 -->
+          <button type="button" class="weather-refresh" id="weather-refresh" aria-label="날씨 다시 가져오기" hidden>↻</button>
         </div>
 
         <!-- 피부과 방문 알림: 권장일이 7일 이내이거나 지난 시술 (내용은 app.js가 채움, 없으면 안 보임) -->

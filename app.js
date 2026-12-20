@@ -1422,9 +1422,11 @@ const CITIES = [
   { name: "제주", lat: 33.4996, lon: 126.5312 },
 ];
 
-const WEATHER_MAX_AGE = 30 * 60 * 1000; // 30분이 지나면 새로 받아 옴
+const WEATHER_MAX_AGE = 30 * 60 * 1000; // 받아 둔 날씨는 30분 동안 그대로 씀 (그 뒤에 한 번 새로 받음)
 const WEATHER_TIMEOUT = 10 * 1000; // 10초 안에 답이 없으면 포기
+const WEATHER_RETRY_GAP = 60 * 1000; // 실패하면 1분 동안은 저절로 다시 시도하지 않음
 
+const weatherCard = document.getElementById("weather-card");
 const weatherPlace = document.getElementById("weather-place");
 const weatherNow = document.getElementById("weather-now");
 const weatherMessage = document.getElementById("weather-message");
@@ -1434,8 +1436,9 @@ const weatherForm = document.getElementById("weather-form");
 
 // 지금 날씨를 받아 오는 중인 도시 (아니면 null)
 let weatherLoadingCity = null;
-// 마지막으로 받으려다 실패했는지
-let weatherFailed = false;
+// 마지막으로 받으려다 실패한 시각 (실패 안 했으면 0)
+// 실패한 동안에는 날씨 추천을 끄고 요일표 루틴을 쓴다.
+let weatherFailedAt = 0;
 
 
 // ----- 설정 읽고 쓰기 -----
@@ -1493,6 +1496,11 @@ function todayWeather(city) {
   return cache;
 }
 
+// 추천에 쓸 날씨: 오늘 받은 날씨. 단, 마지막으로 받으려다 실패했으면 null (→ 요일표 루틴)
+function usableWeather(city) {
+  return weatherFailedAt ? null : todayWeather(city);
+}
+
 
 // ----- 규칙 -----
 
@@ -1503,10 +1511,10 @@ function seasonFor(weather, settings) {
   return "all";
 }
 
-// 오늘 추천 꼬리표 (날씨를 아직 못 받았으면 null)
+// 오늘 추천 꼬리표 (날씨를 아직 못 받았거나 못 가져왔으면 null)
 function currentSeason() {
   const settings = loadWeatherSettings();
-  const weather = todayWeather(settings.city);
+  const weather = usableWeather(settings.city);
   return weather ? seasonFor(weather, settings) : null;
 }
 
@@ -1537,14 +1545,17 @@ function pickTodayRoutine(list, plan, dayKey, time) {
 
 // ----- 날씨 받아 오기 -----
 
-// force가 true면 30분이 안 지났어도 새로 받음 (새로고침 버튼)
-function refreshWeather(force) {
+// 받아 둔 날씨가 30분 안 됐으면 아무것도 안 함 (30분에 한 번만 새로 받음)
+// retry가 true면 실패한 지 1분이 안 됐어도 다시 시도함 ("다시 시도" 버튼)
+function refreshWeather(retry) {
   const city = loadWeatherSettings().city;
   if (weatherLoadingCity === city) return; // 이미 받는 중
 
   const cache = loadWeatherCache();
   const age = cache ? Date.now() - cache.fetchedAt : Infinity;
-  if (!force && cache && cache.city === city && age >= 0 && age < WEATHER_MAX_AGE) return;
+  if (!weatherFailedAt && cache && cache.city === city && age >= 0 && age < WEATHER_MAX_AGE) return;
+  // 실패한 직후 저절로 계속 다시 시도하지 않게
+  if (!retry && weatherFailedAt && Date.now() - weatherFailedAt < WEATHER_RETRY_GAP) return;
 
   const place = findCity(city);
   const url = "https://api.open-meteo.com/v1/forecast" +
@@ -1552,7 +1563,6 @@ function refreshWeather(force) {
     "&current=temperature_2m,relative_humidity_2m&timezone=auto";
 
   weatherLoadingCity = city;
-  weatherFailed = false;
   renderWeather();
 
   // 너무 오래 걸리면 끊기
@@ -1577,9 +1587,10 @@ function refreshWeather(force) {
       humidity: now.relative_humidity_2m,
       fetchedAt: Date.now(),
     }));
-  }).catch(function (error) {
-    console.error(error);
-    if (loadWeatherSettings().city === city) weatherFailed = true;
+    weatherFailedAt = 0;
+  }).catch(function () {
+    // 인터넷 끊김 등: 알림창 없이 카드에 작게 알리고 요일표 루틴을 씀
+    if (loadWeatherSettings().city === city) weatherFailedAt = Date.now();
   }).then(function () {
     clearTimeout(timer);
     if (weatherLoadingCity === city) weatherLoadingCity = null;
@@ -1602,40 +1613,45 @@ function formatClock(time) {
 
 function renderWeather() {
   const settings = loadWeatherSettings();
-  const weather = todayWeather(settings.city);
+  const weather = usableWeather(settings.city);
   const loading = weatherLoadingCity === settings.city;
+  const failed = Boolean(weatherFailedAt) && !loading;
+
+  // 못 가져왔을 때: 작은 한 줄 + 다시 시도 버튼만
+  weatherCard.classList.toggle("is-failed", failed);
+  weatherRefresh.hidden = !failed;
+
+  if (failed) {
+    weatherPlace.textContent = "";
+    weatherNow.textContent = "";
+    weatherMessage.textContent = "날씨 정보를 못 가져왔어요";
+    weatherPick.textContent = "";
+    return;
+  }
 
   weatherPlace.textContent = settings.city + (weather ? " · " + formatClock(weather.fetchedAt) + " 기준" : "");
   weatherNow.textContent = weather
     ? formatTemp(weather.temp) + " · 습도 " + Math.round(weather.humidity) + "%"
     : "";
-
-  if (loading && !weather) {
-    weatherMessage.textContent = "날씨를 불러오는 중…";
-  } else if (weatherFailed && weather) {
-    weatherMessage.textContent = "새 날씨를 받지 못해서 아까 받은 날씨로 보여 줘요.";
-  } else if (weatherFailed) {
-    weatherMessage.textContent =
-      "날씨를 불러오지 못했어요. 인터넷 연결을 확인하고 ↻를 눌러 주세요. 지금은 요일표 루틴을 보여 줘요.";
-  } else {
-    weatherMessage.textContent = "";
-  }
-
+  weatherMessage.textContent = loading && !weather ? "날씨를 불러오는 중…" : "";
   weatherPick.textContent = weather
     ? "추천: " + SEASON_LABELS[seasonFor(weather, settings)] + " 루틴"
     : "";
-
-  weatherRefresh.disabled = loading;
 }
 
 weatherRefresh.addEventListener("click", function () {
   refreshWeather(true);
 });
 
-// 앱을 다시 보면 날씨가 오래됐는지 확인
+// 앱을 다시 보면 날씨가 30분 지났는지 확인
 document.addEventListener("visibilitychange", function () {
   if (!document.hidden) refreshWeather(false);
 });
+
+// 앱을 켜 둔 채로 있어도 1분마다 확인 (30분이 지났을 때만 실제로 새로 받음)
+setInterval(function () {
+  if (!document.hidden) refreshWeather(false);
+}, 60 * 1000);
 
 
 // ----- 설정 화면: 도시와 기준 숫자 -----
@@ -1684,8 +1700,8 @@ weatherForm.addEventListener("change", function () {
   saveWeatherSettings(settings);
   fillWeatherForm();
   if (settings.city !== oldCity) {
-    weatherFailed = false;
-    refreshWeather(true); // 새 도시 날씨 받아 오기
+    weatherFailedAt = 0; // 예전 도시에서 실패한 기록은 지움
+    refreshWeather(false); // 새 도시 날씨 받아 오기 (저장된 날씨는 예전 도시 것이라 새로 받음)
   }
   renderToday();
 });
