@@ -1,3 +1,13 @@
+// ===== 기기 연동 알림 =====
+// 기록이 바뀔 때마다 여기 있는 함수를 부른다.
+// 처음엔 아무 일도 안 하는 빈 함수이고, 뒤에 읽히는 sync.js(기기 연동)가 진짜 일을 하는 함수로 바꿔 끼운다.
+const syncHooks = {
+  dataChanged: function () {}, // 화장품·루틴·체크·시술·날씨 설정이 바뀜
+  photoSaved: function (id) {}, // 사진을 새로 넣거나 고침
+  photoDeleted: function (id) {}, // 사진을 지움
+};
+
+
 // ===== 탭 바꾸기 =====
 // 아래 탭을 누르면 그 탭에 맞는 화면만 보이고, 나머지 화면은 숨긴다.
 
@@ -110,6 +120,7 @@ function loadProducts() {
 
 function saveProducts(list) {
   localStorage.setItem(PRODUCTS_KEY, JSON.stringify(list));
+  syncHooks.dataChanged();
 }
 
 // 제품마다 겹치지 않는 번호 만들기
@@ -499,6 +510,7 @@ function loadRoutineList() {
 
 function saveRoutineList(list) {
   localStorage.setItem(ROUTINE_LIST_KEY, JSON.stringify(list));
+  syncHooks.dataChanged();
 }
 
 // 모든 칸이 "선택 안 함"인 주간 표
@@ -528,6 +540,7 @@ function loadWeekPlan() {
 
 function saveWeekPlan(plan) {
   localStorage.setItem(WEEK_PLAN_KEY, JSON.stringify(plan));
+  syncHooks.dataChanged();
 }
 
 // 예전 모양(아침 1개·저녁 1개)을 새 모양으로 한 번만 옮기기
@@ -1187,6 +1200,7 @@ function loadChecks() {
 
 function saveChecks(checks) {
   localStorage.setItem(CHECKS_KEY, JSON.stringify(checks));
+  syncHooks.dataChanged();
 }
 
 // 그 날짜·시간대에 체크한 제품 id 목록
@@ -1473,6 +1487,7 @@ function loadWeatherSettings() {
 
 function saveWeatherSettings(settings) {
   localStorage.setItem(WEATHER_SETTINGS_KEY, JSON.stringify(settings));
+  syncHooks.dataChanged();
 }
 
 function loadWeatherCache() {
@@ -1800,6 +1815,7 @@ function loadPackages() {
 
 function savePackages(list) {
   localStorage.setItem(PACKAGES_KEY, JSON.stringify(list));
+  syncHooks.dataChanged();
 }
 
 function findPackage(list, id) {
@@ -2618,12 +2634,18 @@ function getPhoto(id) {
 function putPhoto(record) {
   return photoRequest("readwrite", function (store) {
     return store.put(record);
+  }).then(function (result) {
+    syncHooks.photoSaved(record.id);
+    return result;
   });
 }
 
 function deletePhoto(id) {
   return photoRequest("readwrite", function (store) {
     return store.delete(id);
+  }).then(function (result) {
+    syncHooks.photoDeleted(id);
+    return result;
   });
 }
 
@@ -3460,6 +3482,23 @@ function importData(backup) {
   );
   if (!ok) return;
 
+  const added = mergeData(data);
+
+  // 화면 전부 다시 그리기
+  renderProducts(); // 안에서 루틴도 다시 그림
+  renderPackages();
+  renderToday();
+
+  alert(
+    "합쳤어요!\n새로 더한 것: 화장품 " + added.products + "개, 루틴 " + added.routines +
+    "개, 시술 패키지 " + added.packages + "개\n(이미 있던 기록은 그대로 뒀어요)"
+  );
+}
+
+// 다른 곳(백업 파일, 다른 기기)에서 온 기록 data를 지금 기록에 합친다.
+// 이미 있는 기록은 그대로 두고 없는 것만 더한다. 지우는 건 없다.
+// 가져오기와 기기 연동(sync.js)이 함께 쓴다. 새로 더한 개수를 돌려줌.
+function mergeData(data) {
   // 1) 화장품
   const products = loadProducts();
   const addedProducts = mergeById(products, data.products, function (p) {
@@ -3527,15 +3566,7 @@ function importData(backup) {
     refreshWeather(false); // 도시가 바뀌었을 수 있음
   }
 
-  // 화면 전부 다시 그리기
-  renderProducts(); // 안에서 루틴도 다시 그림
-  renderPackages();
-  renderToday();
-
-  alert(
-    "합쳤어요!\n새로 더한 것: 화장품 " + addedProducts + "개, 루틴 " + addedRoutines +
-    "개, 시술 패키지 " + addedPackages + "개\n(이미 있던 기록은 그대로 뒀어요)"
-  );
+  return { products: addedProducts, routines: addedRoutines, packages: addedPackages };
 }
 
 function importPhotos(backup) {

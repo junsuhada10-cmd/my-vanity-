@@ -6,13 +6,15 @@
 // 화장품·사진 기록은 원래부터 브라우저 안(localStorage, IndexedDB)에 있어서 인터넷과 상관없다.
 
 // 앱 파일을 새로 추가하면 아래 목록에도 넣고, 버전 숫자를 하나 올린다.
-const CACHE_NAME = "my-vanity-v1";
+const CACHE_NAME = "my-vanity-v2";
 const APP_FILES = [
   "./",
   "./index.html",
   "./style.css",
   "./order.js",
   "./app.js",
+  "./sync-config.js",
+  "./sync.js",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

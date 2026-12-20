@@ -15,9 +15,14 @@
 - 손가락으로 누르기 쉽게 버튼은 충분히 크게 (높이 44px 이상).
 
 ## 데이터 저장
-- 일단 서버 없이 브라우저 안에 저장한다 (localStorage).
+- 기록은 먼저 브라우저 안에 저장한다 (localStorage). 인터넷이 없어도 앱이 그대로 돌아가야 한다.
 - 사진처럼 큰 데이터는 localStorage 용량(약 5MB)을 넘기 쉬우므로, 그 기능을 만들 때 IndexedDB(역시 브라우저 저장소)를 쓴다.
 - 브라우저 기록을 지우면 데이터가 사라질 수 있다는 점을 사용자에게 알린다.
+- 기기 연동(여러 기기에서 같은 계정)은 Supabase(무료 클라우드 서버)를 쓴다. 연동 코드는 `sync.js`에 모은다.
+  - Supabase 라이브러리는 쓰지 않고, 브라우저 기본 기능 `fetch`로만 요청한다.
+  - 주소와 열쇠는 `sync-config.js`에 둔다. Publishable(anon) 열쇠만 넣고, secret / service_role 열쇠는 절대 넣지 않는다.
+  - 서버 표·규칙은 `supabase-setup.sql`, 준비 순서는 `SUPABASE-설정.md`에 적는다. 표를 바꾸면 두 파일도 함께 고친다.
+  - 새 기록 종류(localStorage 이름표)를 추가하면 `sync.js`의 `localSnapshot`·`replaceLocalData`와 `app.js`의 `mergeData`에도 넣고, 저장 함수에서 `syncHooks.dataChanged()`를 부른다.
 
 ## 작업 방식
 - 한 번에 한 기능만 작업한다. 여러 기능을 한꺼번에 고치지 않는다.

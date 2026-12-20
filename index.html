@@ -193,6 +193,34 @@
       <section class="screen" id="screen-settings" hidden>
         <h1>설정</h1>
 
+        <!-- 기기 연동: 같은 계정으로 로그인한 기기끼리 기록을 맞춤 (내용은 sync.js가 바꿈) -->
+        <h2 class="list-title">기기 연동</h2>
+        <p class="screen-help" id="sync-help"></p>
+
+        <!-- 로그인 전 -->
+        <form id="sync-login-form" hidden>
+          <label class="field">
+            <span>이메일</span>
+            <input type="email" name="email" autocomplete="email" required>
+          </label>
+          <label class="field">
+            <span>비밀번호 (6자 이상)</span>
+            <input type="password" name="password" minlength="6" autocomplete="current-password" required>
+          </label>
+          <button type="button" class="button-primary button-wide" id="sync-login-button">로그인</button>
+          <button type="button" class="button-plain button-wide" id="sync-signup-button">처음이에요 (가입)</button>
+        </form>
+
+        <!-- 로그인 후 -->
+        <div id="sync-account" hidden>
+          <p class="sync-box">
+            <strong id="sync-account-text"></strong>
+            <span id="sync-status"></span>
+          </p>
+          <button type="button" class="button-primary button-wide" id="sync-now-button">지금 맞추기</button>
+          <button type="button" class="button-plain button-wide" id="sync-logout-button">로그아웃</button>
+        </div>
+
         <!-- 날씨와 계절 루틴: 도시, 추천 기준 숫자 (바꾸면 바로 저장) -->
         <h2 class="list-title">날씨와 계절 루틴</h2>
         <p class="screen-help">
@@ -253,8 +281,9 @@
         <input type="file" id="import-input" accept=".json,application/json" hidden>
 
         <p class="storage-note">
-          모든 기록은 이 브라우저 안에만 저장돼요.
-          브라우저 기록(쿠키·사이트 데이터)을 지우면 함께 사라질 수 있으니, 가끔 내보내기로 백업해 두세요.
+          기록은 먼저 이 브라우저 안에 저장돼요.
+          기기 연동에 로그인하지 않았다면 브라우저 기록(쿠키·사이트 데이터)을 지울 때 함께 사라질 수 있으니, 가끔 내보내기로 백업해 두세요.
+          로그인했다면 서버에도 저장돼서, 다시 로그인하면 되살아나요.
         </p>
       </section>
     </main>
@@ -579,6 +608,9 @@
   <!-- order.js(정렬 순서 표)를 먼저 읽어야 app.js가 쓸 수 있음 -->
   <script src="order.js"></script>
   <script src="app.js"></script>
+  <!-- 기기 연동: sync-config.js(Supabase 주소·열쇠)를 먼저 읽고, 그다음 sync.js -->
+  <script src="sync-config.js"></script>
+  <script src="sync.js"></script>
 
   <!-- 인터넷이 끊겨도 열리게 해 주는 sw.js 켜기 -->
   <!-- 파일을 더블클릭해서 연 경우(file://)엔 브라우저가 막아서 그냥 건너뜀 -->
