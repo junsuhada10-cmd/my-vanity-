@@ -187,7 +187,59 @@
 
       <section class="screen" id="screen-search" hidden>
         <h1>찾기</h1>
-        <p class="placeholder">준비 중</p>
+
+        <!-- 성분 분석: 전성분 글을 나눠 번호를 매기고 짐작한 내용을 보여 줌 (analysis.js) -->
+        <h2 class="list-title">성분 분석</h2>
+        <p class="screen-help">제품 상세 페이지의 전성분 글을 복사해서 붙여 넣어 주세요.</p>
+        <form id="analysis-form">
+          <label class="field">
+            <span>제품명 *</span>
+            <input type="text" name="name" required placeholder="예: 수분 크림">
+          </label>
+          <label class="field">
+            <span>전성분 *</span>
+            <textarea name="ingredients" rows="6" required placeholder="예: 정제수, 글리세린, 나이아신아마이드, 페녹시에탄올, 향료"></textarea>
+          </label>
+          <label class="field">
+            <span>홍보 성분 (쉼표로 여러 개)</span>
+            <input type="text" name="promos" placeholder="예: 시카, 레티놀">
+          </label>
+          <button type="submit" class="button-primary button-wide">분석하기</button>
+        </form>
+
+        <!-- 분석 결과 (내용은 analysis.js가 채움) -->
+        <div id="analysis-result" hidden>
+          <h2 class="list-title" id="analysis-title"></h2>
+          <p class="screen-help">
+            전성분은 보통 많이 든 순서로 적는 점을 이용한 추정이에요. 정확한 함량은 아니고,
+            1% 이하 성분끼리는 순서 없이 적을 수 있어요.
+          </p>
+
+          <h3 class="ingredient-heading">홍보 성분 위치</h3>
+          <ul class="promo-list" id="analysis-promos"></ul>
+
+          <h3 class="ingredient-heading">전체 성분</h3>
+          <p class="screen-help" id="analysis-line-note"></p>
+          <div id="analysis-list"></div>
+
+          <form id="analysis-save-form">
+            <label class="field">
+              <span>연결할 제품 (내 화장품)</span>
+              <!-- 제품 목록은 analysis.js가 채움 -->
+              <select name="product" required></select>
+            </label>
+            <button type="submit" class="button-primary button-wide">이 제품에 저장</button>
+            <p class="analysis-save-note" id="analysis-save-note" role="status"></p>
+          </form>
+        </div>
+
+        <h2 class="list-title">저장한 분석 <span id="count-analyses">0</span></h2>
+        <ul class="product-list" id="saved-analysis-list"></ul>
+
+        <p class="storage-note">
+          분석은 연결한 제품 기록과 함께 이 브라우저 안에 저장돼요. 제품을 삭제하면 분석도 함께 사라져요.
+          브라우저 기록(쿠키·사이트 데이터)을 지우면 사라질 수 있어요.
+        </p>
       </section>
 
       <section class="screen" id="screen-settings" hidden>
@@ -367,6 +419,8 @@
         <button type="submit" class="button-primary">저장</button>
         <button type="button" class="button-plain" id="cancel-button">취소</button>
       </div>
+      <!-- 찾기 화면에서 저장한 성분 분석이 있을 때만 보임 -->
+      <button type="button" class="button-plain button-wide" id="product-analysis-button" hidden>성분 분석 보기</button>
       <button type="button" class="button-plain button-delete" id="delete-button" hidden>이 제품 삭제</button>
     </form>
   </dialog>
@@ -617,6 +671,8 @@
   <!-- order.js(정렬 순서 표)를 먼저 읽어야 app.js가 쓸 수 있음 -->
   <script src="order.js"></script>
   <script src="app.js"></script>
+  <!-- 찾기 화면의 성분 분석 -->
+  <script src="analysis.js"></script>
   <!-- 기기 연동: sync-config.js(Supabase 주소·열쇠)를 먼저 읽고, 그다음 sync.js -->
   <script src="sync-config.js"></script>
   <script src="sync.js"></script>

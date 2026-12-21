@@ -239,6 +239,7 @@ function redrawAfterSync() {
   renderProducts(); // 안에서 루틴도 다시 그림
   renderPackages();
   renderToday();
+  refreshAnalysisScreen(); // 찾기 화면의 제품 선택 칸과 저장한 분석
   fillWeatherForm();
   refreshWeather(false); // 도시가 바뀌었을 수 있음
 }

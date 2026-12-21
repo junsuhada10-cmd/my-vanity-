@@ -50,6 +50,9 @@ function showScreen(screenId) {
     renderToday();
     refreshWeather(false); // 날씨가 30분보다 오래됐으면 새로 받아 옴
   }
+
+  // 5) "찾기" 화면은 열 때마다 제품 목록을 새로 채움 (analysis.js)
+  if (screenId === "screen-search") refreshAnalysisScreen();
 }
 
 tabs.forEach(function (tab) {
@@ -336,6 +339,9 @@ function openForm(product) {
     productForm.elements.status.value = "using";
     deleteButton.hidden = true;
   }
+
+  // 저장한 성분 분석이 있는 제품이면 "성분 분석 보기" 버튼을 보여 줌 (analysis.js)
+  productAnalysisButton.hidden = !analysisOf(product);
 
   productDialog.showModal();
 }
@@ -3544,6 +3550,16 @@ function mergeData(data) {
   const addedProducts = mergeById(products, data.products, function (p) {
     return typeof p.name === "string";
   });
+  // 이미 있는 제품이라도 성분 분석이 비어 있으면 들어온 쪽 분석을 채움
+  if (Array.isArray(data.products)) {
+    data.products.forEach(function (incoming) {
+      if (!analysisOf(incoming)) return;
+      const mine = products.find(function (p) {
+        return p.id === incoming.id;
+      });
+      if (mine && !analysisOf(mine)) mine.analysis = incoming.analysis;
+    });
+  }
   saveProducts(products);
 
   // 2) 루틴
