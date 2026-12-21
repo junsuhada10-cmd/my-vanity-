@@ -204,8 +204,32 @@
             <span>홍보 성분 (쉼표로 여러 개)</span>
             <input type="text" name="promos" placeholder="예: 시카, 레티놀">
           </label>
+          <label class="field">
+            <span>리뷰 (AI 요약에만 써요)</span>
+            <textarea name="reviews" rows="5" placeholder="쇼핑몰 등에서 복사한 리뷰를 붙여 넣어 주세요. 여러 개를 한꺼번에 넣어도 돼요."></textarea>
+          </label>
           <button type="submit" class="button-primary button-wide">분석하기</button>
+          <button type="button" class="button-plain button-wide" id="ai-button">AI 요약</button>
+          <p class="screen-help ai-note">
+            AI 요약을 누르면 제품명, 전성분, 리뷰 글이 Claude(AI)로 보내져요. 이름이나 연락처는 지우고 넣어 주세요.
+            하루에 20번까지 쓸 수 있고, 같은 글로 다시 누르면 저장된 결과를 보여 줘요.
+          </p>
+          <p class="sync-box" id="ai-status" role="status" hidden></p>
         </form>
+
+        <!-- AI 요약 카드 (내용은 ai-summary.js가 채움) -->
+        <div id="ai-result" hidden>
+          <div id="ai-cards"></div>
+          <form id="ai-save-form">
+            <label class="field">
+              <span>연결할 제품 (내 화장품)</span>
+              <!-- 제품 목록은 analysis.js가 채움 -->
+              <select name="product" required></select>
+            </label>
+            <button type="submit" class="button-primary button-wide">이 제품에 AI 요약 저장</button>
+            <p class="analysis-save-note" id="ai-save-note" role="status"></p>
+          </form>
+        </div>
 
         <!-- 분석 결과 (내용은 analysis.js가 채움) -->
         <div id="analysis-result" hidden>
@@ -238,7 +262,7 @@
         <ul class="product-list" id="saved-analysis-list"></ul>
 
         <p class="storage-note">
-          분석은 연결한 제품 기록과 함께 이 브라우저 안에 저장돼요. 제품을 삭제하면 분석도 함께 사라져요.
+          분석과 AI 요약(붙여 넣은 리뷰 포함)은 연결한 제품 기록과 함께 이 브라우저 안에 저장돼요. 제품을 삭제하면 함께 사라져요.
           브라우저 기록(쿠키·사이트 데이터)을 지우면 사라질 수 있어요.
         </p>
       </section>
@@ -422,6 +446,8 @@
       </div>
       <!-- 찾기 화면에서 저장한 성분 분석이 있을 때만 보임 -->
       <button type="button" class="button-plain button-wide" id="product-analysis-button" hidden>성분 분석 보기</button>
+      <!-- 저장한 AI 요약이 있을 때만 보임 (ai-summary.js) -->
+      <button type="button" class="button-plain button-wide" id="product-ai-button" hidden>AI 요약 보기</button>
       <button type="button" class="button-plain button-delete" id="delete-button" hidden>이 제품 삭제</button>
     </form>
   </dialog>
@@ -675,6 +701,8 @@
   <!-- 찾기 화면의 성분 분석: ingredients.js(성분 사전)를 먼저 읽고, 그다음 analysis.js -->
   <script src="ingredients.js"></script>
   <script src="analysis.js"></script>
+  <!-- AI 요약: analysis.js의 입력 칸을 함께 써서 그 뒤에 읽음 -->
+  <script src="ai-summary.js"></script>
   <!-- 기기 연동: sync-config.js(Supabase 주소·열쇠)를 먼저 읽고, 그다음 sync.js -->
   <script src="sync-config.js"></script>
   <script src="sync.js"></script>

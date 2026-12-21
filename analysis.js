@@ -408,8 +408,7 @@ function analysisOf(product) {
 }
 
 // 연결할 제품 선택 칸 채우기 (고르던 제품은 그대로 둠)
-function fillAnalysisProducts() {
-  const select = analysisSaveForm.elements.product;
+function fillProductSelect(select) {
   const chosen = select.value;
   const products = loadProducts().sort(function (a, b) {
     // 지금 쓰는 것 먼저, 그다음 최근에 등록한 것 먼저
@@ -485,7 +484,8 @@ function renderSavedAnalyses() {
 
 // 제품이 바뀌었을 수 있을 때 (찾기 화면을 열 때, 기기 연동 뒤) 다시 그림. 입력 칸은 건드리지 않음
 function refreshAnalysisScreen() {
-  fillAnalysisProducts();
+  fillProductSelect(analysisSaveForm.elements.product);
+  fillProductSelect(document.getElementById("ai-save-form").elements.product); // AI 요약 저장 칸
   renderSavedAnalyses();
 }
 
@@ -503,6 +503,7 @@ function openSavedAnalysis(productId) {
   f.ingredients.value = saved.ingredients;
   f.promos.value = typeof saved.promos === "string" ? saved.promos : "";
   analysisSaveForm.elements.product.value = product.id;
+  clearAiSummary(); // 앞 제품의 AI 요약이 남지 않게 (ai-summary.js)
   if (renderAnalysis()) analysisResult.scrollIntoView();
 }
 

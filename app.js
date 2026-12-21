@@ -342,6 +342,8 @@ function openForm(product) {
 
   // 저장한 성분 분석이 있는 제품이면 "성분 분석 보기" 버튼을 보여 줌 (analysis.js)
   productAnalysisButton.hidden = !analysisOf(product);
+  // 저장한 AI 요약이 있으면 "AI 요약 보기" 버튼도 (ai-summary.js)
+  productAiButton.hidden = !aiSummaryOf(product);
 
   productDialog.showModal();
 }
@@ -3550,14 +3552,16 @@ function mergeData(data) {
   const addedProducts = mergeById(products, data.products, function (p) {
     return typeof p.name === "string";
   });
-  // 이미 있는 제품이라도 성분 분석이 비어 있으면 들어온 쪽 분석을 채움
+  // 이미 있는 제품이라도 성분 분석이나 AI 요약이 비어 있으면 들어온 쪽 것을 채움
   if (Array.isArray(data.products)) {
     data.products.forEach(function (incoming) {
-      if (!analysisOf(incoming)) return;
+      if (!analysisOf(incoming) && !aiSummaryOf(incoming)) return;
       const mine = products.find(function (p) {
         return p.id === incoming.id;
       });
-      if (mine && !analysisOf(mine)) mine.analysis = incoming.analysis;
+      if (!mine) return;
+      if (!analysisOf(mine) && analysisOf(incoming)) mine.analysis = incoming.analysis;
+      if (!aiSummaryOf(mine) && aiSummaryOf(incoming)) mine.aiSummary = incoming.aiSummary;
     });
   }
   saveProducts(products);

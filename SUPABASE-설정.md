@@ -22,6 +22,9 @@
 4. 아래에 `Success. No rows returned`가 나오면 성공이에요.
    - "destructive operation" 같은 경고 창이 뜨면 **Run this query**를 눌러도 괜찮아요. (같은 이름의 규칙을 지웠다가 다시 만드는 부분 때문에 뜨는 경고예요)
 
+> **예전에 이미 실행했더라도** `supabase-setup.sql`이 바뀌면 다시 한 번 실행해 주세요. 기록은 지워지지 않아요.
+> AI 요약의 하루 20번 제한(`ai_usage` 표와 `take_ai_call` 함수)도 이 파일이 만들어요. 실행하지 않으면 AI 요약이 "준비가 아직 안 됐어요"라고 나와요.
+
 ## 3. 이메일 확인 끄기 (선택, 추천)
 
 Supabase는 가입하면 확인 메일을 보내고, 메일의 링크를 눌러야 로그인할 수 있게 되어 있어요.
@@ -42,7 +45,7 @@ Supabase는 가입하면 확인 메일을 보내고, 메일의 링크를 눌러�
 2. 이 폴더의 `sync-config.js`를 열고, 따옴표 안에 붙여 넣어요.
 
 ```js
-window.SYNC_CONFIG = {
+globalThis.SYNC_CONFIG = {
   supabaseUrl: "https://abcdefghijklmn.supabase.co",
   supabaseAnonKey: "sb_publishable_xxxxxxxx",
 };
