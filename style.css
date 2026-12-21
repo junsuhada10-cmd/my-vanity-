@@ -1423,12 +1423,55 @@ div.today-step {
 }
 
 .ingredient {
+  border-bottom: 1px solid var(--line);
+}
+
+/* 성분 한 줄: 누르면 설명이 펼쳐짐 */
+.ingredient-button {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-height: 44px;
   padding: 7px 10px;
-  border-bottom: 1px solid var(--line);
+  border: none;
+  background: none;
+  color: var(--black);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ingredient-button:focus-visible {
+  outline: 2px solid var(--black);
+  outline-offset: -2px;
+}
+
+.ingredient-arrow {
+  flex: none;
+}
+
+.ingredient-button[aria-expanded="true"] .ingredient-arrow {
+  transform: rotate(180deg);
+}
+
+/* 펼쳐진 설명 상자 */
+.ingredient-detail {
+  margin: 0 10px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ingredient-detail p {
+  margin: 0;
+}
+
+.ingredient-detail p + p {
+  margin-top: 4px;
 }
 
 .ingredient-name {

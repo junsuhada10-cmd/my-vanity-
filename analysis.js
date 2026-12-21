@@ -147,6 +147,29 @@ function hasAny(name, words) {
   });
 }
 
+// 성분 사전(ingredients.js)에서 찾을 때 쓰는 이름: 괄호 안 글자와 뒤에 붙은 함량(2%, 100ppm)도 뺌
+function dictionaryKey(text) {
+  return plainName(
+    String(text)
+      .replace(/\([^()]*\)|\[[^\[\]]*\]/g, "")
+      .replace(/\s+[\d.,]+\s*(%|ppm|ppb)\s*$/i, "")
+      .replace(/\*/g, "")
+  );
+}
+
+// 이름(다른 이름 포함) → 사전 항목
+const ingredientDictionary = new Map();
+INGREDIENTS.forEach(function (entry) {
+  [entry.name].concat(entry.others).forEach(function (name) {
+    ingredientDictionary.set(dictionaryKey(name), entry);
+  });
+});
+
+// 이름이 똑같은 것만 찾음 (글자 일부만 같은 다른 성분의 설명이 나오지 않게). 없으면 undefined
+function findIngredient(name) {
+  return ingredientDictionary.get(dictionaryKey(name));
+}
+
 // 전성분 글 + 홍보 성분 글 → 분석 결과
 // markerIndex: 1% 선 기준 성분이 몇 번째인지 (0부터 셈, 없으면 -1)
 // promos: [{ name: "시카", indexes: [6, 9] }]
@@ -220,14 +243,50 @@ function makePromoItem(promo, result) {
   return li;
 }
 
+// 성분을 누르면 아래에 펼쳐지는 설명. 사전에 비워 둔 항목은 보여 주지 않음
+function fillIngredientDetail(detail, name) {
+  const entry = findIngredient(name);
+  const addLine = function (label, value) {
+    if (!value) return;
+    const line = document.createElement("p");
+    if (label) {
+      const strong = document.createElement("strong");
+      strong.textContent = label + " ";
+      line.appendChild(strong);
+    }
+    line.appendChild(document.createTextNode(value));
+    detail.appendChild(line);
+  };
+
+  if (!entry) {
+    addLine("", "아직 성분 사전에 없는 성분이에요.");
+    return;
+  }
+  addLine("", entry.description);
+  addLine("역할", entry.roles.join(", "));
+  // 전성분에 다른 이름으로 적혀 있었으면 사전의 대표 이름도 함께 보여 줌
+  const names = [entry.name].concat(entry.others).filter(function (other) {
+    return dictionaryKey(other) !== dictionaryKey(name);
+  });
+  addLine("다른 이름", names.join(", "));
+  if (entry.amount) {
+    addLine("기능성 고시 함량", entry.amount + " (" + entry.amountFor + ")");
+    addLine("", "기능성 제품으로 인정받는 기준이에요. 이 제품에 그만큼 들었다는 뜻은 아니에요.");
+  }
+}
+
 function makeIngredientItem(result, index) {
   const li = document.createElement("li");
   li.className = "ingredient";
   if (result.markerIndex !== -1 && index > result.markerIndex) li.classList.add("is-low");
-  li.appendChild(makeSpan("step-number", index + 1));
 
-  const text = document.createElement("div");
-  text.className = "step-text";
+  // 줄 전체가 버튼: 누르면 설명이 펼쳐지고, 다시 누르면 접힘
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ingredient-button";
+  button.setAttribute("aria-expanded", "false");
+  button.appendChild(makeSpan("step-number", index + 1));
+  const text = makeSpan("step-text", "");
   text.appendChild(makeSpan("ingredient-name", result.items[index]));
 
   const promoNames = result.promos.filter(function (promo) {
@@ -245,7 +304,22 @@ function makeIngredientItem(result, index) {
   if (index === result.markerIndex) {
     text.appendChild(makeSpan("product-info", "1% 선을 그은 기준"));
   }
-  li.appendChild(text);
+  button.appendChild(text);
+  const arrow = makeSpan("ingredient-arrow", "▾");
+  arrow.setAttribute("aria-hidden", "true");
+  button.appendChild(arrow);
+
+  const detail = document.createElement("div");
+  detail.className = "ingredient-detail";
+  detail.hidden = true;
+  fillIngredientDetail(detail, result.items[index]);
+  button.addEventListener("click", function () {
+    detail.hidden = !detail.hidden;
+    button.setAttribute("aria-expanded", String(!detail.hidden));
+  });
+
+  li.appendChild(button);
+  li.appendChild(detail);
   return li;
 }
 

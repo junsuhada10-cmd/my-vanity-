@@ -219,6 +219,7 @@
           <ul class="promo-list" id="analysis-promos"></ul>
 
           <h3 class="ingredient-heading">전체 성분</h3>
+          <p class="screen-help">성분을 누르면 쉬운 설명이 나와요.</p>
           <p class="screen-help" id="analysis-line-note"></p>
           <div id="analysis-list"></div>
 
@@ -671,7 +672,8 @@
   <!-- order.js(정렬 순서 표)를 먼저 읽어야 app.js가 쓸 수 있음 -->
   <script src="order.js"></script>
   <script src="app.js"></script>
-  <!-- 찾기 화면의 성분 분석 -->
+  <!-- 찾기 화면의 성분 분석: ingredients.js(성분 사전)를 먼저 읽고, 그다음 analysis.js -->
+  <script src="ingredients.js"></script>
   <script src="analysis.js"></script>
   <!-- 기기 연동: sync-config.js(Supabase 주소·열쇠)를 먼저 읽고, 그다음 sync.js -->
   <script src="sync-config.js"></script>

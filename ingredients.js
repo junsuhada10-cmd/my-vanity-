@@ -1,0 +1,188 @@
+// ===== 화장품 성분 사전 =====
+// "찾기" 화면의 성분 분석 결과에서 성분을 누르면 여기 적힌 설명이 나온다 (analysis.js가 읽음).
+// 성분을 더하고 싶으면 아래 표에 같은 모양으로 한 덩어리를 추가하면 된다.
+//
+// name       : 전성분에 주로 적히는 이름
+// others     : 다른 이름 (옛 표기, 영어 이름, 흔히 부르는 이름). 이 이름으로 적혀 있어도 찾아 줌
+// description: 쉬운 설명 한 줄
+// roles      : 역할 (여러 개 가능)
+// amount     : 기능성 고시 함량. 없거나 확실하지 않으면 "" (화면에 안 나옴)
+// amountFor  : 그 함량이 어떤 기능성 기준인지. amount가 비어 있으면 ""
+//
+// 이름은 띄어쓰기, "-", 대소문자, 괄호 안 글자를 빼고 비교한다.
+// 글자 일부만 같은 성분은 다른 성분으로 본다 (예: "알파-알부틴"은 "알부틴" 설명을 보여 주지 않음).
+//
+// 함량 출처: 식약처 고시 「기능성화장품 심사에 관한 규정」 [별표 4] 자료제출이 생략되는 기능성화장품의 종류
+//   https://www.law.go.kr/LSW/flDownload.do?flSeq=133405543 (2026-12-22 확인)
+//   고시는 바뀔 수 있으니 가끔 법제처(law.go.kr)에서 최신 표를 확인한다.
+//   표에 있는 성분만 함량을 적고, 나머지는 비워 두었다.
+
+const INGREDIENTS = [
+  // ----- 바탕이 되는 성분·보습 -----
+  { name: "정제수", others: ["워터", "Water", "Aqua"],
+    description: "불순물을 걸러 낸 물이에요. 다른 성분을 녹이는 바탕이 돼요.",
+    roles: ["용매"], amount: "", amountFor: "" },
+  { name: "글리세린", others: ["글리세롤", "Glycerin", "Glycerol"],
+    description: "수분을 끌어당겨 피부를 촉촉하게 해 주는 대표 보습 성분이에요.",
+    roles: ["보습"], amount: "", amountFor: "" },
+  { name: "부틸렌글라이콜", others: ["부틸렌글리콜", "1,3-부틸렌글라이콜", "Butylene Glycol"],
+    description: "수분을 잡아 주고, 다른 성분이 잘 녹게 도와요.",
+    roles: ["보습", "용매"], amount: "", amountFor: "" },
+  { name: "프로판다이올", others: ["프로판디올", "1,3-프로판다이올", "Propanediol", "1,3-Propanediol"],
+    description: "수분을 잡아 주고, 다른 성분이 잘 녹게 도와요.",
+    roles: ["보습", "용매"], amount: "", amountFor: "" },
+  { name: "다이프로필렌글라이콜", others: ["디프로필렌글라이콜", "디프로필렌글리콜", "Dipropylene Glycol"],
+    description: "다른 성분을 녹이고, 제품이 부드럽게 발리게 해요.",
+    roles: ["용매", "보습"], amount: "", amountFor: "" },
+  { name: "펜틸렌글라이콜", others: ["펜틸렌글리콜", "1,2-펜탄다이올", "Pentylene Glycol"],
+    description: "수분을 잡아 주고, 제품이 상하지 않게 돕기도 해요.",
+    roles: ["보습", "보존 보조"], amount: "", amountFor: "" },
+  { name: "1,2-헥산다이올", others: ["1,2-헥산디올", "1,2-Hexanediol"],
+    description: "수분을 잡아 주면서, 제품이 상하지 않게 도와요.",
+    roles: ["보습", "보존 보조"], amount: "", amountFor: "" },
+  { name: "소듐하이알루로네이트", others: ["소듐히알루로네이트", "히알루론산나트륨", "Sodium Hyaluronate"],
+    description: "히알루론산을 물에 잘 녹게 만든 성분으로, 수분을 붙잡아 줘요.",
+    roles: ["보습"], amount: "", amountFor: "" },
+  { name: "하이알루로닉애씨드", others: ["히알루론산", "하이알루론산", "Hyaluronic Acid"],
+    description: "물을 많이 머금는 성질이 있어 피부를 촉촉하게 해 줘요.",
+    roles: ["보습"], amount: "", amountFor: "" },
+  { name: "베타인", others: ["Betaine", "트라이메틸글라이신"],
+    description: "수분을 잡아 주고, 산뜻하게 촉촉한 느낌을 줘요.",
+    roles: ["보습"], amount: "", amountFor: "" },
+  { name: "트레할로스", others: ["트레할로오스", "Trehalose"],
+    description: "수분을 지켜 주는 당 성분이에요.",
+    roles: ["보습"], amount: "", amountFor: "" },
+  { name: "우레아", others: ["요소", "유레아", "Urea"],
+    description: "수분을 잡아 주고, 거칠고 딱딱한 각질을 부드럽게 해요.",
+    roles: ["보습", "각질"], amount: "", amountFor: "" },
+  { name: "세라마이드엔피", others: ["세라마이드 NP", "세라마이드3", "Ceramide NP", "Ceramide 3"],
+    description: "피부 겉면에도 원래 있는 지방 성분으로, 수분이 날아가지 않게 도와요.",
+    roles: ["보습", "피부 장벽"], amount: "", amountFor: "" },
+  { name: "판테놀", others: ["D-판테놀", "덱스판테놀", "프로비타민 B5", "Panthenol", "D-Panthenol", "Dexpanthenol"],
+    description: "피부에서 비타민 B5로 바뀌는 성분으로, 촉촉하고 편안하게 해 줘요.",
+    roles: ["보습", "진정"], amount: "", amountFor: "" },
+
+  // ----- 오일·사용감 -----
+  { name: "스쿠알란", others: ["Squalane"],
+    description: "가볍게 발리는 오일로, 피부를 부드럽게 하고 수분이 날아가는 걸 줄여요.",
+    roles: ["보습", "피부 유연"], amount: "", amountFor: "" },
+  { name: "시어버터", others: ["쉐어버터", "Butyrospermum Parkii (Shea) Butter", "Shea Butter"],
+    description: "시어나무 열매에서 얻은 기름으로, 피부에 막을 만들어 촉촉함을 지켜요.",
+    roles: ["보습", "피부 유연"], amount: "", amountFor: "" },
+  { name: "호호바씨오일", others: ["호호바오일", "Simmondsia Chinensis (Jojoba) Seed Oil", "Jojoba Oil"],
+    description: "호호바 씨앗에서 얻은 오일로, 피부를 부드럽게 해요.",
+    roles: ["보습", "피부 유연"], amount: "", amountFor: "" },
+  { name: "카프릴릭/카프릭트라이글리세라이드",
+    others: ["카프릴릭/카프릭트리글리세라이드", "Caprylic/Capric Triglyceride"],
+    description: "산뜻한 오일 성분으로, 피부를 부드럽게 하고 잘 발리게 해요.",
+    roles: ["피부 유연"], amount: "", amountFor: "" },
+  { name: "다이메티콘", others: ["디메치콘", "디메티콘", "Dimethicone"],
+    description: "실리콘 오일로, 매끈하게 발리고 피부 겉에 얇은 막을 만들어요.",
+    roles: ["피부 보호", "사용감"], amount: "", amountFor: "" },
+  { name: "세테아릴알코올", others: ["세토스테아릴알코올", "Cetearyl Alcohol"],
+    description: "크림을 도톰하게 만드는 성분이에요. 이름은 알코올이지만 소독용 알코올과는 달라요.",
+    roles: ["점도 조절", "피부 유연"], amount: "", amountFor: "" },
+  { name: "잔탄검", others: ["산탄검", "Xanthan Gum"],
+    description: "제품을 걸쭉하게 만들고, 내용물이 분리되지 않게 도와요.",
+    roles: ["점도 조절"], amount: "", amountFor: "" },
+  { name: "카보머", others: ["Carbomer"],
+    description: "제품을 젤처럼 탱탱하고 걸쭉하게 만들어요.",
+    roles: ["점도 조절"], amount: "", amountFor: "" },
+
+  // ----- 진정·항산화 -----
+  { name: "병풀추출물", others: ["센텔라아시아티카추출물", "시카", "Centella Asiatica Extract"],
+    description: "흔히 '시카'라고 부르는 병풀에서 얻은 성분으로, 피부를 편안하게 해 줘요.",
+    roles: ["진정"], amount: "", amountFor: "" },
+  { name: "마데카소사이드", others: ["Madecassoside"],
+    description: "병풀에 들어 있는 성분 중 하나로, 피부를 편안하게 해 줘요.",
+    roles: ["진정"], amount: "", amountFor: "" },
+  { name: "아시아티코사이드", others: ["Asiaticoside"],
+    description: "병풀에 들어 있는 성분 중 하나로, 피부를 편안하게 해 줘요.",
+    roles: ["진정"], amount: "", amountFor: "" },
+  { name: "알란토인", others: ["Allantoin"],
+    description: "거칠어진 피부를 부드럽고 편안하게 해 줘요.",
+    roles: ["진정", "피부 보호"], amount: "", amountFor: "" },
+  { name: "다이포타슘글리시리제이트", others: ["디포타슘글리시리제이트", "Dipotassium Glycyrrhizate"],
+    description: "감초 뿌리의 성분으로 만든 것으로, 피부를 편안하게 해 줘요.",
+    roles: ["진정"], amount: "", amountFor: "" },
+  { name: "알로에베라잎추출물", others: ["알로에베라추출물", "Aloe Barbadensis Leaf Extract"],
+    description: "알로에 잎에서 얻은 성분으로, 촉촉하고 편안하게 해 줘요.",
+    roles: ["진정", "보습"], amount: "", amountFor: "" },
+  { name: "녹차추출물", others: ["카멜리아시넨시스잎추출물", "Camellia Sinensis Leaf Extract"],
+    description: "녹차 잎에서 얻은 성분으로, 산화(공기 등에 의해 상하는 것)를 막는 데 도움을 줘요.",
+    roles: ["항산화", "진정"], amount: "", amountFor: "" },
+  { name: "토코페롤", others: ["비타민 E", "Tocopherol", "Vitamin E"],
+    description: "비타민 E예요. 제품 속 오일이 산화되는 것을 막는 데도 써요.",
+    roles: ["항산화"], amount: "", amountFor: "" },
+  { name: "아스코빅애씨드", others: ["비타민 C", "아스코르빈산", "Ascorbic Acid", "Vitamin C"],
+    description: "순수 비타민 C예요. 산화를 막아 주지만 빛과 공기에 약해요.",
+    roles: ["항산화"], amount: "", amountFor: "" },
+
+  // ----- 미백 기능성 -----
+  { name: "나이아신아마이드", others: ["니아신아마이드", "니코틴아마이드", "비타민 B3", "Niacinamide", "Nicotinamide"],
+    description: "비타민 B3의 한 종류로, 피부 톤을 밝게 가꾸는 데 도움을 줘요.",
+    roles: ["미백 기능성"], amount: "2~5%", amountFor: "미백 기능성" },
+  { name: "알부틴", others: ["Arbutin"],
+    description: "색소가 생기는 과정을 늦춰, 피부 톤을 밝게 가꾸는 데 도움을 줘요.",
+    roles: ["미백 기능성"], amount: "2~5%", amountFor: "미백 기능성" },
+  { name: "아스코빌글루코사이드", others: ["Ascorbyl Glucoside"],
+    description: "비타민 C에 당을 붙여 덜 변하게 만든 성분이에요.",
+    roles: ["미백 기능성", "항산화"], amount: "2%", amountFor: "미백 기능성" },
+  { name: "에틸아스코빌에터",
+    others: ["에칠아스코빌에텔", "3-O-에틸아스코빅애씨드", "Ethyl Ascorbyl Ether", "3-O-Ethyl Ascorbic Acid"],
+    description: "비타민 C를 덜 변하게 만든 성분이에요.",
+    roles: ["미백 기능성", "항산화"], amount: "1~2%", amountFor: "미백 기능성" },
+  { name: "마그네슘아스코빌포스페이트", others: ["Magnesium Ascorbyl Phosphate"],
+    description: "비타민 C를 덜 변하고 물에 잘 녹게 만든 성분이에요.",
+    roles: ["미백 기능성", "항산화"], amount: "3%", amountFor: "미백 기능성" },
+  { name: "알파-비사보롤", others: ["비사보롤", "Bisabolol", "Alpha-Bisabolol"],
+    description: "카모마일에도 들어 있는 성분으로, 피부를 편안하고 밝게 가꾸는 데 도움을 줘요.",
+    roles: ["미백 기능성", "진정"], amount: "0.5%", amountFor: "미백 기능성" },
+  { name: "유용성감초추출물", others: ["유용성 감초 추출물"],
+    description: "감초에서 기름에 녹는 성분을 뽑은 것으로, 피부 톤을 밝게 가꾸는 데 도움을 줘요.",
+    roles: ["미백 기능성"], amount: "0.05%", amountFor: "미백 기능성" },
+
+  // ----- 주름 기능성 -----
+  { name: "레티놀", others: ["Retinol"],
+    description: "비타민 A의 한 종류로 주름 개선에 도움을 줘요. 따가울 수 있어 조금씩 밤에 쓰는 편이에요.",
+    roles: ["주름 기능성"], amount: "2,500IU/g", amountFor: "주름 기능성" },
+  { name: "레티닐팔미테이트", others: ["Retinyl Palmitate"],
+    description: "레티놀을 더 안정적으로 만든 비타민 A 성분으로, 주름 개선에 도움을 줘요.",
+    roles: ["주름 기능성"], amount: "10,000IU/g", amountFor: "주름 기능성" },
+  { name: "아데노신", others: ["Adenosine"],
+    description: "주름 개선에 도움을 주는 성분으로, 적은 양으로도 기능성 기준이 돼요.",
+    roles: ["주름 기능성"], amount: "0.04%", amountFor: "주름 기능성" },
+
+  // ----- 각질 -----
+  { name: "글라이콜릭애씨드", others: ["글리콜산", "글리콜릭애씨드", "Glycolic Acid"],
+    description: "AHA의 한 종류로, 피부 겉의 묵은 각질을 떨어뜨리는 데 도움을 줘요.",
+    roles: ["각질"], amount: "", amountFor: "" },
+  { name: "락틱애씨드", others: ["젖산", "Lactic Acid"],
+    description: "AHA의 한 종류로, 묵은 각질을 정리하고 촉촉하게 해 줘요.",
+    roles: ["각질", "보습"], amount: "", amountFor: "" },
+  { name: "살리실릭애씨드", others: ["살리실산", "Salicylic Acid"],
+    description: "BHA라고 부르는 성분으로, 기름에 잘 녹아 모공 주변 각질을 정리하는 데 도움을 줘요.",
+    roles: ["각질"], amount: "0.5%", amountFor: "여드름성 피부 완화 기능성 · 씻어내는 세정 제품" },
+  { name: "글루코노락톤", others: ["Gluconolactone"],
+    description: "PHA의 한 종류로, 각질을 부드럽게 정리하고 수분을 잡아 줘요.",
+    roles: ["각질", "보습"], amount: "", amountFor: "" },
+
+  // ----- 보존제·향료 -----
+  { name: "페녹시에탄올", others: ["Phenoxyethanol"],
+    description: "세균이나 곰팡이가 생기지 않게 해서 제품이 상하는 걸 막아요.",
+    roles: ["보존제"], amount: "", amountFor: "" },
+  { name: "에틸헥실글리세린", others: ["에칠헥실글리세린", "Ethylhexylglycerin"],
+    description: "다른 보존제가 더 잘 일하도록 돕고, 피부를 부드럽게 해요.",
+    roles: ["보존 보조", "피부 유연"], amount: "", amountFor: "" },
+  { name: "향료", others: ["Fragrance", "Parfum", "Perfume"],
+    description: "제품에 향을 내는 성분이에요. 민감한 피부에는 자극이 될 수 있어요.",
+    roles: ["향료"], amount: "", amountFor: "" },
+
+  // ----- 자외선 차단 -----
+  { name: "징크옥사이드", others: ["산화아연", "Zinc Oxide"],
+    description: "자외선을 막아 주는 하얀 가루예요. 바르면 하얗게 보일 수 있어요.",
+    roles: ["자외선 차단"], amount: "25% 이하", amountFor: "자외선 차단 기능성" },
+  { name: "티타늄디옥사이드", others: ["티타늄다이옥사이드", "이산화티타늄", "이산화티탄", "Titanium Dioxide"],
+    description: "자외선을 막아 주는 하얀 가루예요. 흰색을 내는 색소로도 써요.",
+    roles: ["자외선 차단", "색소"], amount: "25% 이하", amountFor: "자외선 차단 기능성" },
+];
