@@ -24,6 +24,13 @@
   - 서버 표·규칙은 `supabase-setup.sql`, 준비 순서는 `SUPABASE-설정.md`에 적는다. 표를 바꾸면 두 파일도 함께 고친다.
   - 새 기록 종류(localStorage 이름표)를 추가하면 `sync.js`의 `localSnapshot`·`replaceLocalData`와 `app.js`의 `mergeData`에도 넣고, 저장 함수에서 `syncHooks.dataChanged()`를 부른다.
 
+## API 키 (비밀 열쇠)
+- API 키는 절대 코드나 GitHub에 넣지 않는다.
+- 키는 서버 함수(`api` 폴더)에서만 환경 변수(코드 밖에 따로 두는 설정 값)로 읽는다.
+- 내 컴퓨터에서는 키를 `.env.local` 파일에 두고, `.gitignore`에 `.env*`를 넣어 GitHub에 올라가지 않게 한다.
+- 화면 쪽 코드(`app.js` 등 브라우저에서 돌아가는 코드)는 키를 몰라야 한다. 키가 필요한 요청은 `api` 폴더의 서버 함수를 거친다.
+- 예외: `sync-config.js`의 Supabase Publishable(anon) 열쇠는 공개용이라 코드에 둬도 된다. secret / service_role 열쇠는 이 규칙대로 서버 쪽에만 둔다.
+
 ## 작업 방식
 - 한 번에 한 기능만 작업한다. 여러 기능을 한꺼번에 고치지 않는다.
 - 한 기능이 끝나면 멈추고, 사용자가 확인한 뒤 다음 기능으로 넘어간다.

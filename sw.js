@@ -49,6 +49,8 @@ self.addEventListener("fetch", (event) => {
   // 우리 앱 파일을 읽는 요청만 다룸 (다른 사이트, 저장 요청 등은 그대로 통과)
   if (request.method !== "GET") return;
   if (new URL(request.url).origin !== self.location.origin) return;
+  // 서버 함수(/api/...) 답은 보관하지 않음: 늘 서버에 직접 물어봄
+  if (new URL(request.url).pathname.startsWith("/api/")) return;
 
   event.respondWith(
     fetch(request)

@@ -280,6 +280,15 @@
         <!-- 실제 파일 고르는 칸은 숨겨 두고, 위 버튼을 누르면 대신 눌러 줌 -->
         <input type="file" id="import-input" accept=".json,application/json" hidden>
 
+        <!-- 서버 연결 테스트: api/hello.js 서버 함수가 답하는지 확인 -->
+        <h2 class="list-title">서버 연결 테스트</h2>
+        <p class="screen-help">
+          버튼을 누르면 서버에 "안녕?" 하고 물어보고, 받은 답을 아래에 보여 줘요.
+          index.html을 그냥 열었을 때는 서버가 없어서 안 돼요.
+        </p>
+        <button type="button" class="button-plain button-wide" id="server-test-button">서버 연결 테스트</button>
+        <p class="sync-box" id="server-test-result" hidden></p>
+
         <p class="storage-note">
           기록은 먼저 이 브라우저 안에 저장돼요.
           기기 연동에 로그인하지 않았다면 브라우저 기록(쿠키·사이트 데이터)을 지울 때 함께 사라질 수 있으니, 가끔 내보내기로 백업해 두세요.

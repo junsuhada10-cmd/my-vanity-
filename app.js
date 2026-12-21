@@ -3280,6 +3280,46 @@ document.getElementById("settings-button").addEventListener("click", function ()
 });
 
 
+// ----- 서버 연결 테스트 (api/hello.js) -----
+// 화면 쪽 코드는 서버 주소만 알고, 열쇠(API 키)는 모른다.
+
+const serverTestButton = document.getElementById("server-test-button");
+const serverTestResult = document.getElementById("server-test-result");
+
+function showServerTestResult(text) {
+  serverTestResult.textContent = text;
+  serverTestResult.hidden = false;
+}
+
+serverTestButton.addEventListener("click", function () {
+  // index.html을 파일로 바로 열면 서버가 없음
+  if (location.protocol === "file:") {
+    showServerTestResult(
+      "지금은 index.html을 파일로 바로 연 상태라 서버가 없어요. " +
+      "터미널에서 vercel dev를 켜고 http://localhost:3000 으로 열어 주세요."
+    );
+    return;
+  }
+
+  const done = setBusy(serverTestButton, "물어보는 중…");
+  fetch("/api/hello", { cache: "no-store" })
+    .then(function (response) {
+      if (!response.ok) throw new Error("서버 답 번호 " + response.status);
+      return response.json();
+    })
+    .then(function (data) {
+      showServerTestResult("연결 성공! 서버의 답: " + data.message);
+    })
+    .catch(function (error) {
+      showServerTestResult(
+        "연결 실패 (" + error.message + "). " +
+        "vercel dev가 켜져 있는지, 인터넷이 되는지 확인해 주세요."
+      );
+    })
+    .finally(done);
+});
+
+
 // ----- 파일로 내려받기 -----
 
 // parts: 파일에 들어갈 글자 조각들. 사진 파일처럼 클 때 한 덩어리로 합치지 않고 조각째 넘긴다.
