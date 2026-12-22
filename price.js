@@ -417,6 +417,29 @@ function openSavedPrices(productId) {
   priceResult.scrollIntoView();
 }
 
+// 다른 화면(오늘 화면의 소진 카드 등)에서 이 제품의 가격 비교로 바로 가기
+// 저장한 비교가 있으면 그것을 열고, 없으면 제품명을 채운 빈 비교를 연다.
+function openPriceForProduct(productId) {
+  const product = loadProducts().find(function (p) {
+    return p.id === productId;
+  });
+  if (!product) return;
+  showScreen("screen-search"); // 안에서 제품 선택 칸도 다시 채움
+  showSearchPanel("price");
+  if (pricesOf(product)) {
+    openSavedPrices(productId);
+    return;
+  }
+  if (priceForm.elements.name.value.trim() !== product.name) {
+    // 다른 제품을 비교하던 칸이 남아 있으면 비움
+    fillPriceRows([{}, {}]);
+    priceResult.hidden = true;
+  }
+  priceForm.elements.name.value = product.name;
+  priceSaveForm.elements.product.value = product.id;
+  window.scrollTo(0, 0);
+}
+
 // 제품은 그대로 두고 가격 비교만 지움
 function removePrices(productId) {
   const products = loadProducts();

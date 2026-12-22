@@ -54,6 +54,9 @@
         <!-- 피부과 방문 알림: 권장일이 7일 이내이거나 지난 시술 (내용은 app.js가 채움, 없으면 안 보임) -->
         <ul class="reminder-list" id="reminder-list" aria-label="피부과 방문 알림"></ul>
 
+        <!-- 다 써 가는 화장품: 예상 소진일 14일 전부터 (내용은 restock.js가 채움, 없으면 안 보임) -->
+        <ul class="reminder-list" id="restock-list" aria-label="다 써 가는 화장품 알림"></ul>
+
         <!-- 다른 요일 미리 보기 버튼 (내용은 app.js가 채움) -->
         <p class="day-picker-label">다른 요일 미리 보기</p>
         <div class="day-picker" id="day-picker" role="group" aria-label="다른 요일 미리 보기"></div>
@@ -194,6 +197,8 @@
             aria-controls="panel-analysis" data-panel="analysis">성분 분석</button>
           <button type="button" class="sub-tab" role="tab" aria-selected="false"
             aria-controls="panel-price" data-panel="price">가격 비교</button>
+          <button type="button" class="sub-tab" role="tab" aria-selected="false"
+            aria-controls="panel-sales" data-panel="sales">세일 일정</button>
         </div>
 
         <!-- 성분 분석 칸 -->
@@ -375,6 +380,37 @@
             브라우저 기록(쿠키·사이트 데이터)을 지우면 사라질 수 있어요.
           </p>
         </div>
+
+        <!-- 세일 일정 칸: 1년 달력 막대 (sales.js) -->
+        <div id="panel-sales" role="tabpanel" hidden>
+          <h2 class="list-title">세일 일정</h2>
+          <p class="screen-help">
+            한 줄이 한 달이에요. 막대가 있는 날에 세일을 해요.
+            날짜를 고치거나 새 세일(브랜드 세일, 쿠폰 기간 등)을 넣으려면 설정 → 세일 일정에서 해 주세요.
+          </p>
+          <p class="sale-next" id="sale-next-note" role="status"></p>
+
+          <div class="sale-year-nav">
+            <button type="button" class="move-button" id="sale-prev-year" aria-label="이전 해">‹</button>
+            <strong id="sale-year"></strong>
+            <button type="button" class="move-button" id="sale-next-year" aria-label="다음 해">›</button>
+          </div>
+
+          <!-- 막대 모양 설명 -->
+          <p class="sale-legend">
+            <span><span class="sale-legend-box is-confirmed"></span>확정</span>
+            <span><span class="sale-legend-box is-expected"></span>예상 (날짜가 바뀔 수 있어요)</span>
+            <span><span class="sale-legend-today"></span>오늘</span>
+          </p>
+
+          <p class="empty" id="sale-empty-note" hidden>이 해에는 적어 둔 세일이 없어요.</p>
+          <!-- 1월~12월 (sales.js가 채움) -->
+          <ol class="sale-calendar" id="sale-calendar"></ol>
+
+          <p class="storage-note">
+            세일 일정은 이 브라우저 안에 저장돼요. 브라우저 기록(쿠키·사이트 데이터)을 지우면 사라질 수 있어요.
+          </p>
+        </div>
       </section>
 
       <section class="screen" id="screen-settings" hidden>
@@ -462,9 +498,51 @@
         <p class="analysis-save-note" id="seller-note" role="status"></p>
         <button type="button" class="button-plain button-wide" id="seller-reset-button">처음 목록으로</button>
 
+        <!-- 세일 일정 (sales.js) -->
+        <h2 class="list-title">세일 일정 <span id="count-sales">0</span></h2>
+        <p class="screen-help">
+          찾기 → 세일 일정 달력에 보여 줄 세일이에요. 처음 목록은 2027년 예상 날짜예요.
+          날짜가 발표되면 "고치기"로 날짜를 맞추고 "확정"으로 바꿔 주세요.
+        </p>
+        <ul class="seller-list" id="sale-list"></ul>
+        <form id="sale-form" class="sale-form">
+          <h3 class="sale-form-title" id="sale-form-title">새 세일 추가</h3>
+          <label class="field">
+            <span>세일 이름 *</span>
+            <input type="text" name="name" required maxlength="30" autocomplete="off" placeholder="예: ○○ 브랜드데이, 쿠폰 기간">
+          </label>
+          <label class="field">
+            <span>판매처</span>
+            <input type="text" name="store" maxlength="30" list="seller-options" autocomplete="off" placeholder="예: 올리브영, ○○ 공식몰">
+          </label>
+          <div class="price-row-fields">
+            <label class="field">
+              <span>시작일 *</span>
+              <input type="date" name="start" required>
+            </label>
+            <label class="field">
+              <span>끝일 *</span>
+              <input type="date" name="end" required>
+            </label>
+          </div>
+          <label class="field">
+            <span>확정 / 예상</span>
+            <select name="status">
+              <option value="확정" selected>확정 (발표된 날짜)</option>
+              <option value="예상">예상 (짐작한 날짜)</option>
+            </select>
+          </label>
+          <div class="sheet-buttons">
+            <button type="button" class="button-plain" id="sale-cancel-button" hidden>취소</button>
+            <button type="submit" class="button-primary" id="sale-submit-button">세일 추가</button>
+          </div>
+        </form>
+        <p class="analysis-save-note" id="sale-note" role="status"></p>
+        <button type="button" class="button-plain button-wide" id="sale-reset-button">처음 목록으로</button>
+
         <h2 class="list-title">기록 백업</h2>
         <p class="screen-help">
-          화장품·루틴·오늘 체크·피부과 기록·날씨 설정·공식 판매처를 파일 하나(JSON)로 저장해요.
+          화장품·루틴·오늘 체크·피부과 기록·날씨 설정·공식 판매처·세일 일정을 파일 하나(JSON)로 저장해요.
           휴대폰을 바꾸거나 브라우저 기록을 지우기 전에 꼭 해 두세요.
         </p>
         <button type="button" class="button-primary button-wide" id="export-data-button">데이터 내보내기</button>
@@ -552,6 +630,14 @@
         <span>사용 시작일</span>
         <input type="date" name="startDate">
       </label>
+
+      <label class="field">
+        <span>보통 몇 주 쓰는지 (주)</span>
+        <input type="number" name="usualWeeks" min="1" max="520" step="1" inputmode="numeric" placeholder="예: 6">
+      </label>
+      <p class="screen-help field-help">
+        사용 시작일과 합쳐 예상 소진일을 계산해요. 같은 종류를 다 쓴 예전 기록이 있으면 그 실제 사용 기간 평균을 대신 써요.
+      </p>
 
       <label class="field">
         <span>사용 종료일</span>
@@ -836,6 +922,10 @@
   <script src="title-reader.js"></script>
   <!-- 가격 비교와 찾기 화면 탭: analysis.js의 함수를 함께 써서 그 뒤에 읽음 -->
   <script src="price.js"></script>
+  <!-- 세일 일정: app.js의 날짜 함수를 함께 써서 그 뒤에 읽음 -->
+  <script src="sales.js"></script>
+  <!-- 다 써 가는 화장품 알림: 세일 일정(sales.js)과 가격 비교(price.js)를 함께 써서 그 뒤에 읽음 -->
+  <script src="restock.js"></script>
   <!-- 기기 연동: sync-config.js(Supabase 주소·열쇠)를 먼저 읽고, 그다음 sync.js -->
   <script src="sync-config.js"></script>
   <script src="sync.js"></script>

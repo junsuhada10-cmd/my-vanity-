@@ -9,7 +9,7 @@
 //   그래서 인터넷이 끊겨도 앱은 그대로 쓸 수 있다.
 //
 // 서버에 저장하는 것
-// 1) vanity_data 표: 화장품·루틴·주간 표·오늘 체크·시술·날씨 설정·공식 판매처를 한 덩어리로, 계정마다 한 줄.
+// 1) vanity_data 표: 화장품·루틴·주간 표·오늘 체크·시술·날씨 설정·공식 판매처·세일 일정을 한 덩어리로, 계정마다 한 줄.
 //    version(고친 횟수 번호)으로 "내가 마지막으로 본 뒤 다른 기기가 고쳤는지" 알아챈다.
 // 2) vanity_photos 표: 사진 일지의 날짜·컨디션·막대·요약 (사진마다 한 줄)
 // 3) photos 보관함(Storage): 사진 파일. "계정번호/사진id.jpg", "계정번호/사진id-thumb.jpg"
@@ -203,13 +203,14 @@ function localSnapshot() {
     // 한 번도 안 바꿨으면 null (다른 기기 설정을 덮어쓰지 않게)
     weatherSettings: localStorage.getItem(WEATHER_SETTINGS_KEY) === null ? null : loadWeatherSettings(),
     sellers: localStorage.getItem(SELLERS_KEY) === null ? null : loadSellerSettings(),
+    sales: localStorage.getItem(SALES_KEY) === null ? null : loadSales(),
   };
 }
 
 function hasLocalData() {
   return loadProducts().length > 0 || loadRoutineList().length > 0 ||
     loadPackages().length > 0 || Object.keys(loadChecks()).length > 0 ||
-    localStorage.getItem(SELLERS_KEY) !== null;
+    localStorage.getItem(SELLERS_KEY) !== null || localStorage.getItem(SALES_KEY) !== null;
 }
 
 function markDataSynced(version) {
@@ -234,6 +235,9 @@ function replaceLocalData(data) {
     if (isObject(data.sellers)) {
       saveSellerSettings(cleanSellerSettings(data.sellers));
     }
+    if (Array.isArray(data.sales)) {
+      saveSales(cleanSales(data.sales));
+    }
   } finally {
     applyingServerData = false;
   }
@@ -247,6 +251,7 @@ function redrawAfterSync() {
   refreshAnalysisScreen(); // 찾기 화면의 제품 선택 칸과 저장한 분석
   renderSellers(); // 설정 화면의 공식 판매처
   refreshPriceScreen(); // 찾기 화면의 가격 비교 (공식 표시도 다시 계산)
+  refreshSales(); // 설정의 세일 목록과 찾기 화면의 세일 달력
   fillWeatherForm();
   refreshWeather(false); // 도시가 바뀌었을 수 있음
 }

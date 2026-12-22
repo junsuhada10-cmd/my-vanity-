@@ -2,9 +2,16 @@
 // 기록이 바뀔 때마다 여기 있는 함수를 부른다.
 // 처음엔 아무 일도 안 하는 빈 함수이고, 뒤에 읽히는 sync.js(기기 연동)가 진짜 일을 하는 함수로 바꿔 끼운다.
 const syncHooks = {
-  dataChanged: function () {}, // 화장품·루틴·체크·시술·날씨 설정·공식 판매처가 바뀜
+  dataChanged: function () {}, // 화장품·루틴·체크·시술·날씨 설정·공식 판매처·세일 일정이 바뀜
   photoSaved: function (id) {}, // 사진을 새로 넣거나 고침
   photoDeleted: function (id) {}, // 사진을 지움
+};
+
+// ===== "오늘" 화면의 소진 알림 카드 =====
+// 제품·세일 일정이 바뀌거나 "오늘" 화면을 다시 그릴 때 부른다.
+// 처음엔 빈 함수이고, 뒤에 읽히는 restock.js가 진짜 카드를 그리는 함수로 바꿔 끼운다.
+const restockHooks = {
+  render: function () {},
 };
 
 
@@ -183,8 +190,50 @@ function daysText(product) {
   return "총 " + total + "일 사용";
 }
 
-// 제품 한 개를 카드로 만들기
-function makeProductItem(product) {
+
+// ----- 예상 소진일 -----
+// 1) 같은 종류를 "다 씀"으로 끝낸 예전 기록이 있으면 → 실제로 쓴 기간(시작일~종료일)의 평균
+// 2) 없으면 → 제품에 적은 "보통 몇 주 쓰는지"
+// 기간은 "며칠째 쓰는 중"과 같은 방식으로 센다 (시작일 = 1일째). 예상 소진일 = 그 기간의 마지막 날.
+//   예: 12월 1일 시작 + 보통 1주(7일) → 12월 7일
+// 둘 다 없거나 시작일이 없으면 계산하지 않는다.
+// ("중단"한 제품은 다 쓰기 전에 그만둔 것이라 평균에 넣지 않음. "기타"는 여러 가지가 섞여 있어서 평균을 내지 않음)
+
+// 같은 종류를 다 쓴 기록들의 사용 일수 (제품 카드의 "총 ○일 사용"과 같은 숫자). 예: [51, 61]
+function pastUsageDays(category, products) {
+  if (!category || category === "기타") return [];
+  return products.filter(function (p) {
+    return p.status === "finished" && p.category === category && p.startDate && p.endDate;
+  }).map(function (p) {
+    return countDays(p.startDate, p.endDate);
+  }).filter(function (days) {
+    return days >= 2; // 시작일과 종료일이 같거나 뒤바뀐 기록은 뺌
+  });
+}
+
+// 예상 소진일 정보. 계산할 수 없으면 null
+//   { date: "2027-01-11", days: 42, basis: "같은 종류 3개 평균 42일" }
+function usageEstimate(product, products) {
+  if (product.status !== "using" || !product.startDate) return null;
+  const past = pastUsageDays(product.category, products || loadProducts());
+  let days;
+  let basis;
+  if (past.length > 0) {
+    days = Math.round(past.reduce(function (sum, d) {
+      return sum + d;
+    }, 0) / past.length);
+    basis = "같은 종류 " + past.length + "개 평균 " + days + "일";
+  } else if (Number(product.usualWeeks) > 0) {
+    days = Math.round(Number(product.usualWeeks) * 7);
+    basis = "보통 " + product.usualWeeks + "주";
+  } else {
+    return null;
+  }
+  return { date: addDays(product.startDate, days - 1), days: days, basis: basis };
+}
+
+// 제품 한 개를 카드로 만들기 (allProducts: 예상 소진일 평균을 낼 전체 제품 목록)
+function makeProductItem(product, allProducts) {
   const li = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
@@ -224,10 +273,17 @@ function makeProductItem(product) {
   days.className = "product-days";
   days.textContent = daysText(product);
 
+  // 다섯째 줄 (쓰는 중인 제품): 예상 소진일과 어떻게 계산했는지
+  const estimate = usageEstimate(product, allProducts);
+  const runOut = document.createElement("span");
+  runOut.className = "product-info";
+  if (estimate) runOut.textContent = "예상 소진 " + estimate.date + " (" + estimate.basis + ")";
+
   button.appendChild(name);
   if (infoParts.length) button.appendChild(info);
   if (dateParts.length) button.appendChild(dates);
   if (days.textContent) button.appendChild(days);
+  if (estimate) button.appendChild(runOut);
 
   // 누르면 수정 창 열기
   button.addEventListener("click", function () {
@@ -269,7 +325,7 @@ function finishProduct(id) {
 }
 
 // 한 칸(목록)을 채우기. 비었으면 안내 문구
-function fillList(listElement, products, emptyText) {
+function fillList(listElement, products, emptyText, allProducts) {
   listElement.innerHTML = "";
   if (products.length === 0) {
     const li = document.createElement("li");
@@ -279,7 +335,7 @@ function fillList(listElement, products, emptyText) {
     return;
   }
   products.forEach(function (product) {
-    listElement.appendChild(makeProductItem(product));
+    listElement.appendChild(makeProductItem(product, allProducts));
   });
 }
 
@@ -296,8 +352,8 @@ function renderProducts() {
     return p.status !== "using";
   });
 
-  fillList(listCurrent, current, "지금 쓰는 화장품이 없어요. + 버튼으로 추가해 보세요.");
-  fillList(listPast, past, "예전에 쓴 화장품이 없어요.");
+  fillList(listCurrent, current, "지금 쓰는 화장품이 없어요. + 버튼으로 추가해 보세요.", products);
+  fillList(listPast, past, "예전에 쓴 화장품이 없어요.", products);
 
   countCurrent.textContent = current.length;
   countPast.textContent = past.length;
@@ -333,6 +389,7 @@ function openForm(product) {
     productForm.elements.store.value = product.store;
     productForm.elements.price.value = product.price;
     productForm.elements.startDate.value = product.startDate;
+    productForm.elements.usualWeeks.value = product.usualWeeks || "";
     productForm.elements.endDate.value = product.endDate || "";
     productForm.elements.status.value = product.status;
     deleteButton.hidden = false;
@@ -373,6 +430,7 @@ productForm.addEventListener("submit", function (event) {
     store: f.store.value.trim(),
     price: f.price.value,
     startDate: f.startDate.value, // 2026-12-19 형식
+    usualWeeks: f.usualWeeks.value, // 보통 몇 주 쓰는지 (비우면 "")
     endDate: f.endDate.value,
     status: f.status.value,
   };
@@ -1318,6 +1376,7 @@ function renderToday() {
   todayDate.textContent = formatKoreanDate(new Date());
   renderWeather(); // 날씨 카드 (아래 "날씨" 부분에 있음)
   renderReminders(); // 피부과 방문 알림 카드 (관리 기록 부분에 있음)
+  restockHooks.render(); // 다 써 가는 화장품 카드 (restock.js)
   renderDayPicker(today, shownKey);
 
   previewNote.hidden = !isPreview;
@@ -3378,6 +3437,7 @@ exportDataButton.addEventListener("click", function () {
       weatherSettings: loadWeatherSettings(),
       // 한 번도 안 바꿨으면 null
       sellers: localStorage.getItem(SELLERS_KEY) === null ? null : loadSellerSettings(),
+      sales: localStorage.getItem(SALES_KEY) === null ? null : loadSales(),
     },
   };
   // 사람이 열어 봐도 읽기 쉽게 줄을 바꿔서 저장
@@ -3542,6 +3602,7 @@ function importData(backup) {
   renderPackages();
   renderToday();
   renderSellers();
+  refreshSales(); // 설정의 세일 목록과 찾기 화면의 세일 달력
 
   alert(
     "합쳤어요!\n새로 더한 것: 화장품 " + added.products + "개, 루틴 " + added.routines +
@@ -3635,6 +3696,9 @@ function mergeData(data) {
 
   // 7) 공식 판매처 목록 (sellers.js)
   mergeSellerSettings(data.sellers);
+
+  // 8) 세일 일정 (sales.js)
+  mergeSales(data.sales);
 
   return { products: addedProducts, routines: addedRoutines, packages: addedPackages };
 }
