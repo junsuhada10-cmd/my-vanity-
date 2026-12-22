@@ -174,6 +174,7 @@ productAiButton.addEventListener("click", function () {
   if (!saved) return;
 
   showScreen("screen-search"); // 안에서 제품 선택 칸도 다시 채움
+  showSearchPanel("analysis"); // 가격 비교 탭을 보던 중이었을 수 있음 (price.js)
   clearAiSummary();
   analysisResult.hidden = true; // 앞에서 보던 다른 제품의 성분 분석은 숨김
   const f = analysisForm.elements;

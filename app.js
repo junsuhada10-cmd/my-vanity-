@@ -2,7 +2,7 @@
 // 기록이 바뀔 때마다 여기 있는 함수를 부른다.
 // 처음엔 아무 일도 안 하는 빈 함수이고, 뒤에 읽히는 sync.js(기기 연동)가 진짜 일을 하는 함수로 바꿔 끼운다.
 const syncHooks = {
-  dataChanged: function () {}, // 화장품·루틴·체크·시술·날씨 설정이 바뀜
+  dataChanged: function () {}, // 화장품·루틴·체크·시술·날씨 설정·공식 판매처가 바뀜
   photoSaved: function (id) {}, // 사진을 새로 넣거나 고침
   photoDeleted: function (id) {}, // 사진을 지움
 };
@@ -51,8 +51,11 @@ function showScreen(screenId) {
     refreshWeather(false); // 날씨가 30분보다 오래됐으면 새로 받아 옴
   }
 
-  // 5) "찾기" 화면은 열 때마다 제품 목록을 새로 채움 (analysis.js)
-  if (screenId === "screen-search") refreshAnalysisScreen();
+  // 5) "찾기" 화면은 열 때마다 제품 목록을 새로 채움 (analysis.js, price.js)
+  if (screenId === "screen-search") {
+    refreshAnalysisScreen();
+    refreshPriceScreen();
+  }
 }
 
 tabs.forEach(function (tab) {
@@ -3373,6 +3376,8 @@ exportDataButton.addEventListener("click", function () {
       checks: loadChecks(),
       clinicPackages: loadPackages(),
       weatherSettings: loadWeatherSettings(),
+      // 한 번도 안 바꿨으면 null
+      sellers: localStorage.getItem(SELLERS_KEY) === null ? null : loadSellerSettings(),
     },
   };
   // 사람이 열어 봐도 읽기 쉽게 줄을 바꿔서 저장
@@ -3536,6 +3541,7 @@ function importData(backup) {
   renderProducts(); // 안에서 루틴도 다시 그림
   renderPackages();
   renderToday();
+  renderSellers();
 
   alert(
     "합쳤어요!\n새로 더한 것: 화장품 " + added.products + "개, 루틴 " + added.routines +
@@ -3552,16 +3558,17 @@ function mergeData(data) {
   const addedProducts = mergeById(products, data.products, function (p) {
     return typeof p.name === "string";
   });
-  // 이미 있는 제품이라도 성분 분석이나 AI 요약이 비어 있으면 들어온 쪽 것을 채움
+  // 이미 있는 제품이라도 성분 분석·AI 요약·가격 비교가 비어 있으면 들어온 쪽 것을 채움
   if (Array.isArray(data.products)) {
     data.products.forEach(function (incoming) {
-      if (!analysisOf(incoming) && !aiSummaryOf(incoming)) return;
+      if (!analysisOf(incoming) && !aiSummaryOf(incoming) && !pricesOf(incoming)) return;
       const mine = products.find(function (p) {
         return p.id === incoming.id;
       });
       if (!mine) return;
       if (!analysisOf(mine) && analysisOf(incoming)) mine.analysis = incoming.analysis;
       if (!aiSummaryOf(mine) && aiSummaryOf(incoming)) mine.aiSummary = incoming.aiSummary;
+      if (!pricesOf(mine) && pricesOf(incoming)) mine.prices = incoming.prices;
     });
   }
   saveProducts(products);
@@ -3625,6 +3632,9 @@ function mergeData(data) {
     fillWeatherForm();
     refreshWeather(false); // 도시가 바뀌었을 수 있음
   }
+
+  // 7) 공식 판매처 목록 (sellers.js)
+  mergeSellerSettings(data.sellers);
 
   return { products: addedProducts, routines: addedRoutines, packages: addedPackages };
 }
