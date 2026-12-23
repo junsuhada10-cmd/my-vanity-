@@ -1463,15 +1463,23 @@ document.addEventListener("visibilitychange", function () {
 // 추천 꼬리표가 달린 루틴이 있으면 "오늘" 화면에 그 루틴을, 없으면 요일표 루틴을 그대로 보여 준다.
 
 // 날씨 설정 저장 이름표
-// 저장 모양: { city: "서울", hotTemp: 25, humidHigh: 70, coldTemp: 5, humidLow: 35 }
+// 저장 모양: { city: "auto"(내 위치) 또는 "서울" 같은 도시, hotTemp: 25, humidHigh: 70, coldTemp: 5, humidLow: 35 }
 const WEATHER_SETTINGS_KEY = "myVanity.weatherSettings";
 
 // 마지막으로 받은 날씨 저장 이름표 (인터넷이 끊겨도 오늘 받은 값은 쓸 수 있게)
-// 저장 모양: { city: "서울", temp: 3.2, humidity: 45, fetchedAt: 받은 시각(숫자) }
+// 저장 모양: { city: "auto", place: "부산 동래구", temp: 3.2, humidity: 45, fetchedAt: 받은 시각(숫자) }
 const WEATHER_CACHE_KEY = "myVanity.weather";
 
+// 도시 칸에서 "내 위치 (자동)"을 뜻하는 값
+const AUTO_CITY = "auto";
+
+// 마지막으로 찾은 내 위치 저장 이름표 (이 기기에만 둠: 연동·내보내기 안 함)
+// 저장 모양: { lat: 35.2, lon: 129.08, name: "부산 동래구", foundAt: 찾은 시각(숫자) }
+const MY_PLACE_KEY = "myVanity.myPlace";
+const MY_PLACE_MOVE = 1; // 1km 넘게 움직였을 때만 지역 이름을 다시 물어봄
+
 const WEATHER_DEFAULTS = {
-  city: "서울",
+  city: AUTO_CITY,
   hotTemp: 25,
   humidHigh: 70,
   coldTemp: 5,
@@ -1523,6 +1531,8 @@ let weatherLoadingCity = null;
 // 마지막으로 받으려다 실패한 시각 (실패 안 했으면 0)
 // 실패한 동안에는 날씨 추천을 끄고 요일표 루틴을 쓴다.
 let weatherFailedAt = 0;
+// 실패한 이유: "location"(위치 허락 안 함) 또는 "" (그 밖)
+let weatherFailReason = "";
 
 
 // ----- 설정 읽고 쓰기 -----
@@ -1537,7 +1547,7 @@ function findCity(name) {
 function cleanWeatherSettings(saved) {
   const settings = Object.assign({}, WEATHER_DEFAULTS);
   if (!saved || typeof saved !== "object") return settings;
-  if (findCity(saved.city)) settings.city = saved.city;
+  if (saved.city === AUTO_CITY || findCity(saved.city)) settings.city = saved.city;
   WEATHER_NUMBERS.forEach(function (item) {
     const value = saved[item.key];
     if (typeof value === "number" && isFinite(value) && value >= item.min && value <= item.max) {
@@ -1628,6 +1638,110 @@ function pickTodayRoutine(list, plan, dayKey, time) {
 }
 
 
+// ----- 내 위치 찾기 -----
+// 1) 브라우저 위치 기능으로 위도·경도를 찾고
+// 2) OpenStreetMap Nominatim(무료 주소 찾기, 키 필요 없음)에서 "부산 동래구" 같은 이름을 받는다.
+//    Nominatim은 자주 물어보면 안 되므로, 1km 넘게 움직였을 때만 다시 물어본다.
+
+function loadMyPlace() {
+  try {
+    const place = JSON.parse(localStorage.getItem(MY_PLACE_KEY));
+    if (place && typeof place.lat === "number" && typeof place.lon === "number") return place;
+  } catch (error) {
+    // 깨져 있으면 없는 것으로
+  }
+  return null;
+}
+
+// 두 위치 사이 거리 (km, 대략)
+function distanceKm(lat1, lon1, lat2, lon2) {
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// 브라우저 위치 기능 → { lat, lon } (위치 허락을 안 하면 error.isLocation = true)
+function askPosition() {
+  return new Promise(function (resolve, reject) {
+    if (!navigator.geolocation) {
+      const error = new Error("이 브라우저는 위치 기능이 없어요.");
+      error.isLocation = true;
+      reject(error);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(function (position) {
+      resolve({ lat: position.coords.latitude, lon: position.coords.longitude });
+    }, function (problem) {
+      const error = new Error("위치를 못 찾았어요.");
+      error.isLocation = problem.code === problem.PERMISSION_DENIED;
+      reject(error);
+    }, {
+      enableHighAccuracy: false, // 구 단위면 충분 (배터리 아낌)
+      timeout: WEATHER_TIMEOUT,
+      maximumAge: WEATHER_MAX_AGE, // 30분 안에 찾은 위치는 다시 씀
+    });
+  });
+}
+
+// "부산광역시" → "부산", "서울특별시" → "서울", "경기도" → "경기"
+function shortAreaName(name) {
+  return name.replace(/(특별자치시|특별자치도|특별시|광역시)$/, "").replace(/^(.{2,})도$/, "$1");
+}
+
+// 위도·경도 → "부산 동래구" (못 받으면 null)
+function askPlaceName(lat, lon) {
+  const url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=ko" +
+    "&lat=" + lat + "&lon=" + lon;
+  const controller = new AbortController();
+  const timer = setTimeout(function () {
+    controller.abort();
+  }, WEATHER_TIMEOUT);
+
+  return fetch(url, { signal: controller.signal }).then(function (response) {
+    if (!response.ok) throw new Error("주소 서버 응답: " + response.status);
+    return response.json();
+  }).then(function (data) {
+    const address = (data && data.address) || {};
+    const big = address.city || address.province || address.state || "";
+    // 구(borough·city_district) → 없으면 군(county) → 없으면 동네(suburb·town)
+    const small = address.borough || address.city_district || address.county ||
+      address.suburb || address.town || address.village || "";
+    const name = [shortAreaName(big), small].filter(Boolean).join(" ");
+    return name || null;
+  }).catch(function () {
+    return null; // 이름을 못 받아도 날씨는 그대로 보여 줌
+  }).then(function (name) {
+    clearTimeout(timer);
+    return name;
+  });
+}
+
+// 지금 위치 → { lat, lon, name }
+function findMyPlace() {
+  return askPosition().then(function (spot) {
+    const saved = loadMyPlace();
+    if (saved && saved.name && distanceKm(saved.lat, saved.lon, spot.lat, spot.lon) < MY_PLACE_MOVE) {
+      return saved; // 거의 그대로면 예전 이름을 씀
+    }
+    return askPlaceName(spot.lat, spot.lon).then(function (name) {
+      const place = { lat: spot.lat, lon: spot.lon, name: name, foundAt: Date.now() };
+      localStorage.setItem(MY_PLACE_KEY, JSON.stringify(place));
+      return place;
+    });
+  });
+}
+
+// 날씨를 받을 곳 → { lat, lon, name }
+function weatherPlaceFor(city) {
+  if (city === AUTO_CITY) return findMyPlace();
+  const place = findCity(city);
+  return Promise.resolve({ lat: place.lat, lon: place.lon, name: place.name });
+}
+
+
 // ----- 날씨 받아 오기 -----
 
 // 받아 둔 날씨가 30분 안 됐으면 아무것도 안 함 (30분에 한 번만 새로 받음)
@@ -1642,21 +1756,26 @@ function refreshWeather(retry) {
   // 실패한 직후 저절로 계속 다시 시도하지 않게
   if (!retry && weatherFailedAt && Date.now() - weatherFailedAt < WEATHER_RETRY_GAP) return;
 
-  const place = findCity(city);
-  const url = "https://api.open-meteo.com/v1/forecast" +
-    "?latitude=" + place.lat + "&longitude=" + place.lon +
-    "&current=temperature_2m,relative_humidity_2m&timezone=auto";
-
   weatherLoadingCity = city;
   renderWeather();
 
-  // 너무 오래 걸리면 끊기
-  const controller = new AbortController();
-  const timer = setTimeout(function () {
-    controller.abort();
-  }, WEATHER_TIMEOUT);
+  let timer = null;
+  let placeName = null;
 
-  fetch(url, { signal: controller.signal }).then(function (response) {
+  weatherPlaceFor(city).then(function (place) {
+    placeName = place.name;
+    // 위도·경도는 소수 2자리(약 1km)로만 보냄
+    const url = "https://api.open-meteo.com/v1/forecast" +
+      "?latitude=" + place.lat.toFixed(2) + "&longitude=" + place.lon.toFixed(2) +
+      "&current=temperature_2m,relative_humidity_2m&timezone=auto";
+
+    // 너무 오래 걸리면 끊기
+    const controller = new AbortController();
+    timer = setTimeout(function () {
+      controller.abort();
+    }, WEATHER_TIMEOUT);
+    return fetch(url, { signal: controller.signal });
+  }).then(function (response) {
     if (!response.ok) throw new Error("날씨 서버 응답: " + response.status);
     return response.json();
   }).then(function (data) {
@@ -1668,14 +1787,19 @@ function refreshWeather(retry) {
     if (loadWeatherSettings().city !== city) return;
     localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({
       city: city,
+      place: placeName || "내 위치",
       temp: now.temperature_2m,
       humidity: now.relative_humidity_2m,
       fetchedAt: Date.now(),
     }));
     weatherFailedAt = 0;
-  }).catch(function () {
-    // 인터넷 끊김 등: 알림창 없이 카드에 작게 알리고 요일표 루틴을 씀
-    if (loadWeatherSettings().city === city) weatherFailedAt = Date.now();
+    weatherFailReason = "";
+  }).catch(function (error) {
+    // 인터넷 끊김, 위치 허락 안 함 등: 알림창 없이 카드에 작게 알리고 요일표 루틴을 씀
+    if (loadWeatherSettings().city === city) {
+      weatherFailedAt = Date.now();
+      weatherFailReason = error && error.isLocation ? "location" : "";
+    }
   }).then(function () {
     clearTimeout(timer);
     if (weatherLoadingCity === city) weatherLoadingCity = null;
@@ -1709,16 +1833,22 @@ function renderWeather() {
   if (failed) {
     weatherPlace.textContent = "";
     weatherNow.textContent = "";
-    weatherMessage.textContent = "날씨 정보를 못 가져왔어요";
+    weatherMessage.textContent = weatherFailReason === "location"
+      ? "위치 허락이 필요해요 (설정에서 도시를 골라도 돼요)"
+      : "날씨 정보를 못 가져왔어요";
     weatherPick.textContent = "";
     return;
   }
 
-  weatherPlace.textContent = settings.city + (weather ? " · " + formatClock(weather.fetchedAt) + " 기준" : "");
+  const auto = settings.city === AUTO_CITY;
+  const placeName = weather ? (weather.place || settings.city) : (auto ? "내 위치" : settings.city);
+  weatherPlace.textContent = placeName + (weather ? " · " + formatClock(weather.fetchedAt) + " 기준" : "");
   weatherNow.textContent = weather
     ? formatTemp(weather.temp) + " · 습도 " + Math.round(weather.humidity) + "%"
     : "";
-  weatherMessage.textContent = loading && !weather ? "날씨를 불러오는 중…" : "";
+  weatherMessage.textContent = loading && !weather
+    ? (auto ? "내 위치 찾는 중…" : "날씨를 불러오는 중…")
+    : "";
   weatherPick.textContent = weather
     ? "추천: " + SEASON_LABELS[seasonFor(weather, settings)] + " 루틴"
     : "";
@@ -1747,6 +1877,10 @@ function fillWeatherForm() {
   const f = weatherForm.elements;
 
   if (f.city.options.length === 0) {
+    const autoOption = document.createElement("option");
+    autoOption.value = AUTO_CITY;
+    autoOption.textContent = "내 위치 (자동)";
+    f.city.appendChild(autoOption);
     CITIES.forEach(function (city) {
       const option = document.createElement("option");
       option.value = city.name;
@@ -1773,7 +1907,7 @@ weatherForm.addEventListener("change", function () {
   const f = weatherForm.elements;
   const oldCity = settings.city;
 
-  if (findCity(f.city.value)) settings.city = f.city.value;
+  if (f.city.value === AUTO_CITY || findCity(f.city.value)) settings.city = f.city.value;
   WEATHER_NUMBERS.forEach(function (item) {
     const text = f[item.key].value;
     const value = text === "" ? NaN : Number(text);
